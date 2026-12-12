@@ -852,7 +852,7 @@ typedef struct {
 	byte		*novis;
 
 	char		*entityString;
-	const char	*entityParsePoint;
+	char		*entityParsePoint;
 
 	int			numAds;
 	dadvertisement_t ads[MAX_MAP_ADVERTISEMENTS];

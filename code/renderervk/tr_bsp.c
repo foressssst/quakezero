@@ -1878,7 +1878,7 @@ static void R_LoadLightGrid( const lump_t *l ) {
 }
 
 static void R_LoadEntities( const lump_t *l ) {
-	const char *p, *token, *s;
+	char *p, *token, *s;
 	char keyname[MAX_TOKEN_CHARS];
 	char value[MAX_TOKEN_CHARS], *v[3];
 	world_t	*w;

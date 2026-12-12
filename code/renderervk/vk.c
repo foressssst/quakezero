@@ -2162,7 +2162,7 @@ static qboolean vk_create_device( VkPhysicalDevice physical_device, int device_i
 			present_id_features.pNext = NULL;
 			present_id_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR;
 			present_id_features.presentId = VK_TRUE;
-			pNextPtr = (void **)&present_id_features.pNext;
+			pNextPtr = (const void **)&present_id_features.pNext;
 		}
 
 		if ( timelineEnabled ) {
