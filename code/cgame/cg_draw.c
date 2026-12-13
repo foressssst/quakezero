@@ -2773,7 +2773,11 @@ static void CG_DrawTeammateNames(void) {
 		maxHealth = cg.snap->ps.stats[STAT_MAX_HEALTH];
 		barX = nx * cgs.glconfig.vidWidth - 5.5f * scale;
 		barY = cgs.glconfig.vidHeight - ny * cgs.glconfig.vidHeight - nameHeight * scale - 6 * scale;
-		CG_HealthGradientColor(i, health, tint);
+		if (sameTeam && cg_healthColorLevels.integer && health > 0) {
+			CG_GetColorForHealth(health, armor, tint);
+		} else {
+			CG_HealthGradientColor(i, health, tint);
+		}
 		tint[3] = 1.0f;
 
 		trap_R_SetColor(tint);

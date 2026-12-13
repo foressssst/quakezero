@@ -1691,12 +1691,16 @@ static void CG_PlayerFloatSprite(centity_t* cent, qhandle_t shader, qboolean sam
     }
 
     fx->color[0] = fx->color[1] = fx->color[2] = 1.0f;
-    fx->color[3] = alpha;
     if (sameTeam) {
-        if (cg.predictedPlayerState.pm_type & 2) {
+        health = cent->currentState.health;
+        if (cg_healthColorLevels.integer && health > 0 &&
+            (shader == cgs.media.friendShader || shader == cgs.media.friendHitShader ||
+             shader == cgs.media.poiShader || shader == cgs.media.flagCarrierShader ||
+             shader == cgs.media.flagCarrierHitShader)) {
+            CG_GetColorForHealth(health, cent->currentState.armor, fx->color);
+        } else if (cg.predictedPlayerState.pm_type & 2) {
             fx->color[2] = 0.0f;
         } else {
-            health = cent->currentState.health;
             maxHealth = cg.snap->ps.stats[STAT_MAX_HEALTH];
             if (health < maxHealth) {
                 fx->color[1] = (float)health / maxHealth;
@@ -1713,6 +1717,7 @@ static void CG_PlayerFloatSprite(centity_t* cent, qhandle_t shader, qboolean sam
         }
     }
 
+    fx->color[3] = alpha;
     fx->type = FE_FLOAT_SPRITE;
     fx->owner = cent;
     fx->shader = shader;

@@ -2210,7 +2210,11 @@ static void CG_DrawHealthColorized(rectDef_t *rect, vec4_t color, qhandle_t shad
     cent = &cg_entities[cg.snap->ps.clientNum];
     health = (cent->currentState.eFlags & EF_DEAD) ? 0 : cg.snap->ps.stats[STAT_HEALTH];
 
-    CG_HealthGradientColor(cent->currentState.clientNum, health, c);
+    if (cg_healthColorLevels.integer && health > 0) {
+        CG_ColorForHealth(c);
+    } else {
+        CG_HealthGradientColor(cent->currentState.clientNum, health, c);
+    }
     c[3] = color[3];
 
     trap_R_SetColor(c);
@@ -3896,6 +3900,7 @@ static void CG_DrawAdvert(rectDef_t *rect, vec4_t color, qhandle_t iconShader, i
 
 void CG_OwnerDraw(float x, float y, float w, float h, float text_x, float text_y, int ownerDraw, int ownerDrawFlags, int align, float special, float scale, vec4_t color, qhandle_t shader, int textStyle, int fontIndex) {
     rectDef_t rect;
+    vec4_t healthTint;
     int depth;
 
     if (cg_drawStatus.integer == 0) {
@@ -3908,6 +3913,16 @@ void CG_OwnerDraw(float x, float y, float w, float h, float text_x, float text_y
     rect.h = h;
 
     cg_currentFontIndex = fontIndex;
+
+    // HUDs can draw a second copy of the value in black as a shadow.
+    if (cg_healthColorLevels.integer &&
+        (ownerDraw == CG_PLAYER_HEALTH || ownerDraw == CG_PLAYER_ARMOR_VALUE) &&
+        (color[0] != 0.0f || color[1] != 0.0f || color[2] != 0.0f) &&
+        cg.snap->ps.stats[STAT_HEALTH] > 0) {
+        CG_ColorForHealth(healthTint);
+        healthTint[3] = color[3];
+        color = healthTint;
+    }
 
     switch (ownerDraw) {
         case CG_SERVER_SETTINGS:

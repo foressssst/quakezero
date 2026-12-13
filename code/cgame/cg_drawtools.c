@@ -357,7 +357,8 @@ float* CG_TeamColor(int team) {
     }
 }
 
-void CG_GetColorForHealth(int health, int armor, vec4_t hcolor) {
+static void CG_GetColorForHealthWithArmorProtection(int health, int armor, int protection, vec4_t hcolor) {
+    static const vec4_t midColor = {1.0f, 0.8f, 0.2f, 1.0f}; // Competitive HUD yellow
     int count;
     int max;
 
@@ -366,6 +367,21 @@ void CG_GetColorForHealth(int health, int armor, vec4_t hcolor) {
         hcolor[3] = 1;
         return;
     }
+    if (cg_healthColorLevels.integer) {
+        int unprotected = 100 - protection;
+        // The server rounds absorbed damage up, so HP damage rounds down.
+        int lethalDamage = (100 * health + unprotected - 1) / unprotected;
+        int total = MIN(health + armor, lethalDamage);
+        if (total <= cg_healthLow.integer) {
+            Vector4Copy(colorRed, hcolor);
+        } else if (total >= cg_healthMid.integer) {
+            Vector4Copy(colorWhite, hcolor);
+        } else {
+            Vector4Copy(midColor, hcolor);
+        }
+        return;
+    }
+
     count = armor;
     max = health * ARMOR_PROTECTION / (1.0 - ARMOR_PROTECTION);
     if (max < count) {
@@ -392,9 +408,25 @@ void CG_GetColorForHealth(int health, int armor, vec4_t hcolor) {
     }
 }
 
+void CG_GetColorForHealth(int health, int armor, vec4_t hcolor) {
+    CG_GetColorForHealthWithArmorProtection(health, armor, 66, hcolor);
+}
+
 void CG_ColorForHealth(vec4_t hcolor) {
-    CG_GetColorForHealth(cg.snap->ps.stats[STAT_HEALTH],
-                         cg.snap->ps.stats[STAT_ARMOR], hcolor);
+    const int* stats = cg.snap->ps.stats;
+    int protection = 66;
+
+    if (stats[STAT_PERSISTANT_POWERUP] == 4) {
+        protection = 75;
+    } else if (cgs.armorTiered && cgs.gametype != GT_CA) {
+        if (stats[STAT_ARMORTYPE] == 0) {
+            protection = 50;
+        } else if (stats[STAT_ARMORTYPE] == 2) {
+            protection = 75;
+        }
+    }
+
+    CG_GetColorForHealthWithArmorProtection(stats[STAT_HEALTH], stats[STAT_ARMOR], protection, hcolor);
 }
 
 static int propMap[128][3] = {
