@@ -426,6 +426,7 @@ vmCvar_t cg_drawTeamOverlayY;
 vmCvar_t cg_impactMarkTime;
 vmCvar_t cg_chatbeep;
 vmCvar_t cg_teamChatBeep;
+vmCvar_t cg_noVoteBeep;
 vmCvar_t cg_gametype;
 vmCvar_t cg_svFps;
 vmCvar_t cg_comMaxfps;
@@ -880,6 +881,7 @@ static cvarTable_t cvarTable[] = {
     {&cg_impactMarkTime, "cg_impactMarkTime", "10000", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "10000"},
     {&cg_chatbeep, "cg_chatbeep", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_teamChatBeep, "cg_teamChatBeep", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_noVoteBeep, "cg_noVoteBeep", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_gametype, "cg_gametype", "0", CVAR_ROM},
     {&cg_svFps, "sv_fps", "40", CVAR_ROM},
     {&cg_comMaxfps, "com_maxfps", "500", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", ""},

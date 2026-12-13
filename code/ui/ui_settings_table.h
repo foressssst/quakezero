@@ -1,6 +1,7 @@
 
 static const stOption_t stOpts_m_pitch[] = {{"No", "0.022"}, {"Yes", "-0.022"}};
 static const stOption_t stOpts_in_joystick_inverted[] = {{"No", "0"}, {"Yes", "1"}};
+static const stOption_t stOpts_cg_novotebeep[] = {{"Off", "1"}, {"On", "0"}};
 static const stOption_t stOpts_r_mode[] = {{"Desktop", "-2"}, {"Custom", "-1"}, {"1024x768", "12"}, {"1152x864", "13"}, {"1280x720", "14"}, {"1280x768", "15"}, {"1280x800", "16"}, {"1280x1024", "17"}, {"1440x900", "18"}, {"1600x900", "19"}, {"1600x1000", "20"}, {"1680x1050", "21"}, {"1600x1200", "22"}, {"1920x1080", "23"}, {"1920x1200", "24"}, {"1920x1440", "25"}, {"2048x1536", "26"}, {"2560x1600", "27"}};
 static const stOption_t stOpts_r_windowedmode[] = {{"Desktop", "-2"}, {"Custom", "-1"}, {"1024x768", "12"}, {"1152x864", "13"}, {"1280x720", "14"}, {"1280x768", "15"}, {"1280x800", "16"}, {"1280x1024", "17"}, {"1440x900", "18"}, {"1600x900", "19"}, {"1600x1000", "20"}, {"1680x1050", "21"}, {"1600x1200", "22"}, {"1920x1080", "23"}, {"1920x1200", "24"}, {"1920x1440", "25"}, {"2048x1536", "26"}, {"2560x1600", "27"}};
 static const stOption_t stOpts_r_fullscreen[] = {{"Windowed", "0"}, {"Fullscreen", "1"}, {"Borderless", "2"}};
@@ -430,6 +431,7 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_SOUND, "Kill Beep Style", "cg_killbeep", ST_SELECT, 0.0f, 16.0f, 0.0f, stOpts_cg_killbeep, 17, "Sound played when obtaining a frag on an enemy player.", 1},
     {ST_TAB_SOUND, "Chat Beep", "cg_chatbeep", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Play a chat beep sound when a chat message is received.", 1},
     {ST_TAB_SOUND, "Team Chat Beep", "cg_teamchatbeep", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Play a chat beep sound when a teamchat message is received.", 1},
+    {ST_TAB_SOUND, "Vote Beep", "cg_noVoteBeep", ST_SELECT, 0.0f, 1.0f, 0.0f, stOpts_cg_novotebeep, ARRAY_LEN(stOpts_cg_novotebeep), "Play the notification sound for global votes.", 1},
     {ST_TAB_SOUND, "Doppler Sound", "s_doppler", ST_BOOL, 0.0f, 0.0f, 0.0f, NULL, 0, "Use doppler sound effects.", 1},
     {ST_TAB_SOUND, "3D Sound (HRTF)", "s_hrtf", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "3D sound for headphones: places sounds in front of you, behind, above and below. Works with any headphones (in-ear, over-ear, open-back). Turn it off for speakers, a soundbar or a home cinema. While it's on, turn off your headset's own virtual surround (7.1).", 1},
     {ST_TAB_SOUND, "End Game Buzzer", "cg_buzzersound", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Play the buzzer sound at the end of the match.", 1},

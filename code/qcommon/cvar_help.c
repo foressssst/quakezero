@@ -324,6 +324,7 @@ static const cvarHelp_t cvarHelp[] = {
 
     {"cg_chatbeep", "beeps on chat messages"},
     {"cg_teamChatBeep", "beeps on team chat messages"},
+    {"cg_noVoteBeep", "disables the global vote beep"},
     {"cg_teamChatsOnly", "shows only team chat"},
     {"cg_teamChatTime", "milliseconds chat lines stay on the screen"},
     {"cg_teamChatHeight", "lines of chat kept on the screen"},

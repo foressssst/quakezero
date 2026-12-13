@@ -1782,6 +1782,7 @@ extern vmCvar_t s_playSoundVolume;
 
 extern vmCvar_t cg_chatbeep;
 extern vmCvar_t cg_teamChatBeep;
+extern vmCvar_t cg_noVoteBeep;
 extern vmCvar_t cg_deadBodyColor;
 extern vmCvar_t cg_deadBodyDarken;
 extern vmCvar_t g_training;
