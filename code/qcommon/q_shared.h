@@ -1054,6 +1054,7 @@ typedef enum {
 } connstate_t;
 
 #define DEFAULT_FONT "fonts/handelgothic.ttf"
+#define DEFAULT_FONT_CYRILLIC "fonts/zerogothic-cyrillic.ttf"
 #define DEFAULT_SANS_FONT "fonts/notosans-regular.ttf"
 #define DEFAULT_MONO_FONT "fonts/droidsansmono.ttf"
 #define TEXT_LITERAL 0x40000000

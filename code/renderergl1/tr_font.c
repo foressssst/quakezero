@@ -373,7 +373,7 @@ static void RB_Font_renderEmoji( void *uptr, float x0, float y0, float x1, float
 
 void R_InitFonts( void ) {
 	FONSparams params;
-	int normal, sans, mono, i;
+	int normal, sans, mono, cyrillic, i;
 
 	if ( fontContext ) {
 		return;
@@ -400,6 +400,7 @@ void R_InitFonts( void ) {
 	normal = R_Font_LoadTTF( DEFAULT_FONT, "normal" );
 	sans = R_Font_LoadTTF( DEFAULT_SANS_FONT, "sans" );
 	mono = R_Font_LoadTTF( DEFAULT_MONO_FONT, "mono" );
+	cyrillic = R_Font_LoadTTF( DEFAULT_FONT_CYRILLIC, "normal-cyrillic" );
 
 	for ( i = 0; i < (int)ARRAY_LEN( fallbackFontPaths ); i++ ) {
 		fallbackFontIds[i] = R_Font_LoadTTF( fallbackFontPaths[i], fallbackFontPaths[i] );
@@ -413,6 +414,9 @@ void R_InitFonts( void ) {
 	Q_strncpyz( fontIndexPath[2], DEFAULT_MONO_FONT, sizeof( fontIndexPath[2] ) );
 	numFontIndices = 3;
 
+	if ( normal != FONS_INVALID && cyrillic != FONS_INVALID ) {
+		fonsAddFallbackFont( fontContext, normal, cyrillic );
+	}
 	R_Font_AddFallbacks( normal );
 	R_Font_AddFallbacks( sans );
 	R_Font_AddFallbacks( mono );

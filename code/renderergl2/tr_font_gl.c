@@ -256,7 +256,7 @@ static int R_Font_LoadTTF(const char *path, const char *name) {
 
 void R_InitFonts(void) {
     FONSparams params;
-    int normal, sans, mono, fallback;
+    int normal, sans, mono, cyrillic, fallback;
 
     if (fontContext != NULL)
         return;
@@ -282,6 +282,7 @@ void R_InitFonts(void) {
     normal = R_Font_LoadTTF(DEFAULT_FONT, "normal");
     sans = R_Font_LoadTTF(DEFAULT_SANS_FONT, "sans");
     mono = R_Font_LoadTTF(DEFAULT_MONO_FONT, "mono");
+    cyrillic = R_Font_LoadTTF(DEFAULT_FONT_CYRILLIC, "normal-cyrillic");
     fallback = R_Font_LoadTTF("fonts/droidsansfallbackfull.ttf", "sans-fallback");
     textFallbackFontId = R_Font_LoadTTF("fonts/notosans-regular.ttf", "text-fallback");
 
@@ -294,6 +295,8 @@ void R_InitFonts(void) {
     numFontIndices = 3;
     fallbackFontId = fallback;
 
+    if (normal != FONS_INVALID && cyrillic != FONS_INVALID)
+        fonsAddFallbackFont(fontContext, normal, cyrillic);
     R_Font_AddFallbacks(normal);
     R_Font_AddFallbacks(sans);
     R_Font_AddFallbacks(mono);
