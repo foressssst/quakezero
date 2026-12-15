@@ -1,43 +1,97 @@
-# Подбор дуэлей в Quake Zero
+# Quake Zero Duel Matchmaking
 
-## Развёртывание
+**Play Now!** starts a duel search from the main menu. The menu remains usable while the search runs. The search panel shows elapsed time and a cancel button. When the service finds a match, the client connects to the selected server.
 
-1. Создайте базу MySQL 8 и импортируйте `schema.sql`. Используйте отдельного пользователя приложения с правами `SELECT`, `INSERT` и `UPDATE` на эту базу.
-2. Запустите `public/index.php` на поддерживаемой версии PHP с расширениями `curl` и `pdo_mysql`. Код совместим с PHP 7.3 и выше. Укажите `matchmaking/public` как корень сайта и подключите HTTPS. Передайте процессу PHP переменные `MM_DB_DSN`, `MM_DB_USER` и `MM_DB_PASSWORD`. Пример DSN `mysql:host=127.0.0.1;dbname=matchmaking;charset=utf8mb4`. Для исходящего HTTPS требуется доступ к `qlstats.net` и настроенное хранилище доверенных сертификатов.
-3. В консоли Quake Zero задайте URL сервиса, например `seta cl_matchmakingUrl "https://match.example.org/index.php"`. После входа в Steam нажмите **Play Now!** в главном меню. Поиск можно отменить той же кнопкой.
+The client uses `https://quakelive.ru/mm/index.php` by default. Sign in to Steam and select **Play Now!** to start a search.
 
-Для существующей базы с полями `id`, `opponent_steamid` и `opponent_elo` один раз примените `migrations/003_add_queue_status.sql` перед обновлением PHP. Миграция заполнит статус по имеющимся данным. Старые завершённые заявки без матча, причину завершения которых нельзя определить, получат `expired`.
+## Deployment
 
-## Проверка после развёртывания
+1. Create a MySQL 8 database and import [`schema.sql`](schema.sql). Give the application user `SELECT`, `INSERT` and `UPDATE` privileges on that database.
+2. Serve `matchmaking/public` over HTTPS with PHP and the `curl` and `pdo_mysql` extensions. Use a supported PHP release. The code is compatible with PHP 7.3 and later. The PHP process needs outbound HTTPS access to QLStats and a working CA certificate store.
+3. Set `MM_DB_DSN`, `MM_DB_USER` and `MM_DB_PASSWORD` in the PHP process environment. An example DSN is `mysql:host=127.0.0.1;dbname=matchmaking;charset=utf8mb4`.
+4. To use your own service, set `cl_matchmakingUrl` to its direct HTTPS endpoint in the Quake Zero console.
 
-Указывайте прямой HTTPS-адрес файла, например `https://example.org/mm/index.php`. Это позволяет проверить PHP напрямую, даже если веб-сервер перенаправляет `/mm` на `/mm/`.
+   ```text
+   seta cl_matchmakingUrl "https://match.example.org/mm/index.php"
+   ```
+
+### Upgrade an existing queue
+
+Skip this section if you imported the current schema. If your existing table already has `id`, `opponent_steamid` and `opponent_elo` but has no `status` column, run the following SQL once before deploying the updated PHP files.
+
+```sql
+ALTER TABLE matchmaking_queue
+    ADD COLUMN status ENUM('queued', 'matched', 'cancelled', 'expired') NOT NULL DEFAULT 'queued' AFTER expires_at,
+    DROP INDEX idx_queue_steamid_active,
+    DROP INDEX idx_queue_active,
+    ADD INDEX idx_queue_steamid_active (steamid, status, expires_at),
+    ADD INDEX idx_queue_active (status, expires_at, elo);
+
+UPDATE matchmaking_queue
+SET status = CASE
+    WHEN match_address IS NOT NULL THEN 'matched'
+    WHEN elo = 0 THEN 'cancelled'
+    ELSE 'expired'
+END
+WHERE match_address IS NOT NULL OR elo = 0 OR expires_at <= UNIX_TIMESTAMP();
+```
+
+The upgrade preserves existing rows. Historical searches without a match or a recorded cancellation marker are marked `expired` once their deadline has passed.
+
+### Verify the endpoint
+
+Use the full HTTPS URL to avoid a directory redirect. A status request for an unknown token exercises the queue database without calling QLStats or creating a ticket.
 
 ```sh
-curl -i 'https://example.org/mm/index.php' \
+curl -i 'https://match.example.org/mm/index.php' \
   -H 'Content-Type: application/json' \
   --data '{"action":"poll","token":"bf76d563cd644ce5bd62e9a1ca769421"}'
 ```
 
-Исправный сервис вернёт HTTP 200 и `{"status":"expired"}` для этого несуществующего токена. Запрос проверяет доступ PHP к таблице очереди без обращения к QLStats и без создания записи.
+The expected response is HTTP 200 with `{"status":"expired"}`. For HTTP 503, look for `Matchmaking [...]` in the PHP error log.
 
-При HTTP 503 ищите запись `Matchmaking [...]` в журнале ошибок PHP. При `database_unavailable` проверьте доступность расширения `pdo_mysql`, переменные `MM_DB_DSN`, `MM_DB_USER` и `MM_DB_PASSWORD` в окружении веб-процесса PHP, импорт `schema.sql` и права пользователя БД. При `rating_unavailable` проверьте расширение `curl`, доверенные сертификаты и исходящий HTTPS к `qlstats.net`.
+| Response status | What to check |
+| --- | --- |
+| `database_unavailable` | `pdo_mysql`, the database environment variables, the imported schema and the application user's privileges. |
+| `rating_unavailable` | `curl`, the CA certificate store and outbound HTTPS access to QLStats. |
 
-## Подбор
+## How matchmaking works
 
-Клиент отправляет SteamID64 и список пустых IPv4-серверов в режиме Duel с измеренным пингом до 50 мс включительно. Если на одном из этих серверов появляется игрок из QLStats `nowplaying` без `opponent`, сервис может подобрать его в соперники. Перед назначением `/api/server/{address}/players` должен подтвердить, что на сервере находится только этот игрок. Если `nowplaying` не передал рейтинг соперника, при подборе и записи матча используется 1500 ELO.
+The client sends its SteamID64 and the measured pings of empty, public IPv4 Duel servers at or below 50 ms. The service first looks for a suitable opponent on one of those servers in QLStats `nowplaying`. Before assigning a server, it checks `/api/server/{address}/players` to confirm that the candidate is the only player there. If `nowplaying` omits the opponent's rating, the service uses 1500 Elo for selection and history.
 
-Допустимую разницу ELO для обоих вариантов подбора задаёт константа `MAX_ELO_DIFF` в `matchmaking.php` (150). При подборе двух игроков из очереди сервис выбирает общий сервер с наименьшей разницей в пинге, затем наименьшим максимальным пингом. Перед назначением QLStats должен подтвердить, что сервер пуст. Если QLStats не отслеживает сервер или состав игроков не удалось подтвердить, сервис пропустит этот вариант. `MM_PING_DIFF` задаёт допустимую разницу пинга для игроков в очереди (15 мс по умолчанию).
+When pairing two players from the queue, the service chooses a shared server with the smallest ping difference. It breaks ties by minimizing the larger of the two pings. The roster check must confirm the server is empty. The service skips servers that QLStats does not track or whose roster it cannot verify.
 
-Клиент проверяет результат каждые 3 секунды. Пока есть запросы от ожидающих клиентов, сервис обновляет общий кеш `nowplaying` не чаще одного раза в 10 секунд. Запись игрока без запросов истекает через 45 секунд. После назначения адрес доступен обоим игрокам 30 секунд.
+Both ways of finding a match use the `MAX_ELO_DIFF` constant in [`matchmaking.php`](matchmaking.php), set to 150. The `MM_PING_DIFF` environment variable sets the maximum ping difference for queue pairs, with a default of 15 ms.
 
-Таблица `matchmaking_queue` хранит историю заявок. При новом поиске создаётся запись с новым токеном, а предыдущая ожидающая заявка этого игрока завершает ожидание. При нажатии крестика, ручном подключении или штатном закрытии игры клиент отправляет отмену. Сервис выставляет `expires_at` на текущее время, и заявка сразу исключается из подбора. При обрыве связи или аварийном завершении игра перестаёт продлевать заявку, и она истекает самостоятельно. При назначении матча сервис заполняет `match_address`, `opponent_steamid` и `opponent_elo`. Для пары из очереди эти данные записываются у обоих игроков.
+## Queue lifecycle
 
-В `status` записывается `queued`, пока идёт поиск, `matched` при назначении матча, `cancelled` при отмене или замене активного поиска и `expired`, когда истекает время ожидания. После истечения 30-секундного резерва найденный матч сохраняет статус `matched`.
+The client polls every three seconds. While clients are polling, the service refreshes the shared `nowplaying` cache at most once every 10 seconds. A queued ticket expires after 45 seconds without a renewal. A matched ticket can return its server for 30 seconds.
 
-Сервис обновляет просроченные статусы при обращениях к очереди. Чтобы они обновлялись и без запросов, запускайте `php /path/to/matchmaking/expire_queue.php` из планировщика хостинга, например раз в минуту. Передайте процессу те же `MM_DB_DSN`, `MM_DB_USER` и `MM_DB_PASSWORD`, что и веб-сервису.
+| Stored status | Meaning |
+| --- | --- |
+| `queued` | The ticket is waiting for a match. |
+| `matched` | A match was assigned. This status remains after the server reservation expires. |
+| `cancelled` | The client cancelled the search or a new search replaced it. |
+| `expired` | The search timed out while waiting for a match. |
+
+The client sends a cancellation when the player uses the cancel button, connects to a server manually or exits the game normally. Expired and cancelled tickets remain in the database. A match records `match_address`, `opponent_steamid` and `opponent_elo`. Queue pairings record these details for both players.
+
+The service updates overdue tickets during queue activity. To update their stored status without incoming requests, schedule [`expire_queue.php`](expire_queue.php) on the hosting platform, for example once a minute. Give the CLI process the same database environment variables as the web service.
+
+```sh
+php /path/to/matchmaking/expire_queue.php
+```
 
 ## HTTP API
 
-Все операции принимают `POST` с JSON и случайным 32-символьным шестнадцатеричным `token`. Клиент повторно использует тот же токен при повторе запроса. Для `join` также требуются `steamid` в виде строки и `servers` в виде массива объектов с `address`, `ping` и `empty`. Для `poll` достаточно `action` и `token`. В `cancel` клиент дополнительно передаёт `steamid`, чтобы сервис мог сохранить отмену, поступившую раньше `join`. Успешный подбор возвращает `{"status":"matched","address":"203.0.113.1:27960"}`.
+All requests use `POST` with JSON. Each search uses a random 32-character hexadecimal `token`, which the client reuses when retrying that search.
 
-Токен защищает операции с конкретной заявкой. SteamID и пинг передаются со стороны клиента. Для открытого публичного сервиса потребуется проверка владения Steam-аккаунтом и ограничение частоты запросов. Занятость и пинг могут измениться после замера. Назначение удерживает сервер внутри очереди подбора на 30 секунд. Доступом к игровому серверу по-прежнему управляет сам сервер Quake Live.
+| Action | Fields in addition to `action` and `token` |
+| --- | --- |
+| `join` | `steamid` as a string and `servers` as an array of objects containing `address`, `ping` and `empty`. |
+| `poll` | None. |
+| `cancel` | `steamid` allows cancellation to take effect even if it arrives before the corresponding `join`. |
+
+A successful assignment returns `{"status":"matched","address":"203.0.113.1:27960"}`. The matchmaker reserves the selected server within its own queue. The Quake Live server controls who can actually join.
+
+The token protects operations on a ticket. The service currently trusts the SteamID and pings supplied by the client. A public deployment needs Steam account ownership verification and request rate limiting.

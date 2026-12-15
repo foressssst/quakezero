@@ -342,7 +342,7 @@ void CL_MatchmakingFrame(void) {
 }
 
 void CL_MatchmakingInit(void) {
-    mmUrl = Cvar_Get("cl_matchmakingUrl", "", CVAR_ARCHIVE);
+    mmUrl = Cvar_Get("cl_matchmakingUrl", "https://quakelive.ru/mm/index.php", CVAR_ARCHIVE);
     Cvar_Get("cl_matchmakingActive", "0", CVAR_ROM);
     Cvar_Get("cl_matchmakingStatus", "", CVAR_ROM);
     Cvar_Get("cl_matchmakingElapsed", "", CVAR_ROM);
