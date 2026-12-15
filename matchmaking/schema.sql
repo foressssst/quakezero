@@ -15,11 +15,12 @@ CREATE TABLE matchmaking_queue (
     servers JSON NOT NULL,
     created_at BIGINT UNSIGNED NOT NULL,
     expires_at BIGINT UNSIGNED NOT NULL,
+    status ENUM('queued', 'matched', 'cancelled', 'expired') NOT NULL DEFAULT 'queued',
     match_address VARCHAR(21) CHARACTER SET ascii COLLATE ascii_bin NULL,
     opponent_steamid CHAR(17) CHARACTER SET ascii COLLATE ascii_bin NULL,
     opponent_elo SMALLINT UNSIGNED NULL,
     UNIQUE KEY uq_queue_token (token),
-    INDEX idx_queue_steamid_active (steamid, match_address, expires_at),
+    INDEX idx_queue_steamid_active (steamid, status, expires_at),
     INDEX (expires_at),
-    INDEX idx_queue_active (match_address, expires_at, elo)
+    INDEX idx_queue_active (status, expires_at, elo)
 ) ENGINE=InnoDB;

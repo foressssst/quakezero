@@ -235,8 +235,8 @@ function assignMatch(PDO $db, string $token, array $player, array $opponent): ar
 {
     $address = $opponent['address'];
     $expires = time() + MATCH_LEASE;
-    $save = $db->prepare('UPDATE matchmaking_queue
-                         SET match_address = ?, expires_at = ?, opponent_steamid = ?, opponent_elo = ? WHERE token = ?');
+    $save = $db->prepare("UPDATE matchmaking_queue SET status = 'matched', match_address = ?, expires_at = ?,
+                          opponent_steamid = ?, opponent_elo = ? WHERE token = ?");
     $save->execute([$address, $expires, $opponent['steamid'], $opponent['elo'], $token]);
     if (isset($opponent['token'])) {
         $save->execute([$address, $expires, $player['steamid'], $player['elo'], $opponent['token']]);
@@ -244,40 +244,54 @@ function assignMatch(PDO $db, string $token, array $player, array $opponent): ar
     return ['status' => 'matched', 'address' => $address];
 }
 
-function updateQueue(PDO $db, string $action, string $token, ?array $join, array $rejected, ?array $verified,
-                     ?string $cancelSteamId = null): array
+function lockQueue(PDO $db): array
 {
     // Serialise expiry, discovery and assignment so concurrent joins cannot claim the same player or server.
     $state = $db->query('SELECT * FROM matchmaking_state WHERE id = 1 FOR UPDATE')->fetch(PDO::FETCH_ASSOC);
     if (!$state) {
         throw new RuntimeException('Matchmaking schema is missing the state row');
     }
+    return $state;
+}
+
+function expireQueuedTickets(PDO $db, int $now): void
+{
+    $expire = $db->prepare("UPDATE matchmaking_queue SET status = 'expired' WHERE status = 'queued' AND expires_at <= ?");
+    $expire->execute([$now]);
+}
+
+function updateQueue(PDO $db, string $action, string $token, ?array $join, array $rejected, ?array $verified,
+                     ?string $cancelSteamId = null): array
+{
+    $state = lockQueue($db);
     $now = time();
+    expireQueuedTickets($db, $now);
     if ($action === 'cancel') {
-        $cancel = $db->prepare('UPDATE matchmaking_queue SET expires_at = ? WHERE token = ? AND expires_at > ?');
+        $cancel = $db->prepare("UPDATE matchmaking_queue SET status = 'cancelled', expires_at = ?
+                                 WHERE token = ? AND status IN ('queued', 'matched') AND expires_at > ?");
         $cancel->execute([$now, $token, $now]);
         if ($cancelSteamId !== null && !$cancel->rowCount() && !ticket($db, $token)) {
             // A cancellation can arrive before an in-flight join has finished loading the rating.
-            $remember = $db->prepare('INSERT INTO matchmaking_queue (token, steamid, elo, servers, created_at, expires_at)
-                                      VALUES (?, ?, 0, ?, ?, ?)');
+            $remember = $db->prepare("INSERT INTO matchmaking_queue (token, steamid, elo, servers, created_at, expires_at, status)
+                                       VALUES (?, ?, 0, ?, ?, ?, 'cancelled')");
             $remember->execute([$token, $cancelSteamId, '[]', $now, $now]);
         }
         return ['status' => 'cancelled'];
     }
 
     $player = ticket($db, $token);
-    if ($player && $player['expires_at'] <= $now) {
+    if ($player && ($player['expires_at'] <= $now || in_array($player['status'], ['cancelled', 'expired'], true))) {
         return ['status' => 'expired'];
     }
-    if ($player && $player['match_address'] !== null) {
+    if ($player && $player['status'] === 'matched') {
         return ['status' => 'matched', 'address' => $player['match_address']];
     }
     if (!$player) {
         if (!$join) {
             return ['status' => 'expired'];
         }
-        $supersede = $db->prepare('UPDATE matchmaking_queue SET expires_at = ?
-                                   WHERE steamid = ? AND match_address IS NULL AND expires_at > ?');
+        $supersede = $db->prepare("UPDATE matchmaking_queue SET status = 'cancelled', expires_at = ?
+                                    WHERE steamid = ? AND status = 'queued' AND expires_at > ?");
         $supersede->execute([$now, $join['steamid'], $now]);
         $insert = $db->prepare('INSERT INTO matchmaking_queue (token, steamid, elo, servers, created_at, expires_at)
                                  VALUES (?, ?, ?, ?, ?, ?)');
@@ -298,8 +312,8 @@ function updateQueue(PDO $db, string $action, string $token, ?array $join, array
     $live = $now - (int) $state['live_fetched_at'] <= LIVE_MAX_AGE
         ? json_decode($state['live_games'], true, 32, JSON_THROW_ON_ERROR)
         : [];
-    $reservations = $db->prepare('SELECT DISTINCT match_address FROM matchmaking_queue
-                                  WHERE expires_at > ? AND match_address IS NOT NULL');
+    $reservations = $db->prepare("SELECT DISTINCT match_address FROM matchmaking_queue
+                                   WHERE status = 'matched' AND expires_at > ?");
     $reservations->execute([$now]);
     $reserved = array_fill_keys($reservations->fetchAll(PDO::FETCH_COLUMN), true);
     $match = liveOpponent($player, $live, $reserved);
@@ -309,8 +323,8 @@ function updateQueue(PDO $db, string $action, string $token, ?array $join, array
                 $reserved[$game['server']] = true;
             }
         }
-        $opponents = $db->prepare('SELECT token, steamid, elo, servers, created_at FROM matchmaking_queue
-                                   WHERE match_address IS NULL AND elo BETWEEN ? AND ? AND expires_at > ? AND token <> ?');
+        $opponents = $db->prepare("SELECT token, steamid, elo, servers, created_at FROM matchmaking_queue
+                                    WHERE status = 'queued' AND elo BETWEEN ? AND ? AND expires_at > ? AND token <> ?");
         $opponents->execute([$player['elo'] - MAX_ELO_DIFF, $player['elo'] + MAX_ELO_DIFF, $now, $token]);
         $pingRange = getenv('MM_PING_DIFF');
         $maxPingDiff = $pingRange !== false ? min(MAX_PING, max(0, (int) $pingRange)) : DEFAULT_PING_DIFF;
@@ -355,7 +369,7 @@ function handleRequest($request): array
     $db = database();
     $join = null;
     $existing = $action !== 'cancel' ? ticket($db, $token) : null;
-    if (($existing && $existing['expires_at'] <= time()) || ($action === 'poll' && !$existing)) {
+    if ($action === 'poll' && !$existing) {
         return ['status' => 'expired'];
     }
     if ($action === 'join' && !$existing) {
@@ -365,7 +379,7 @@ function handleRequest($request): array
         }
         $join = ['steamid' => $steamid, 'elo' => $elo, 'servers' => $servers];
     }
-    if ($action !== 'cancel' && empty($existing['match_address'])) {
+    if ($action !== 'cancel' && (!$existing || ($existing['status'] === 'queued' && $existing['expires_at'] > time()))) {
         refreshLiveGames($db);
     }
 
