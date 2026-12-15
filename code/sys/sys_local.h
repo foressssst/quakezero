@@ -49,6 +49,7 @@ void Sys_GLimpInit(void);
 void Sys_PlatformInit(void);
 void Sys_PlatformExit(void);
 void Sys_SigHandler(int signal) __attribute__((noreturn));
+void Sys_QuitSignalHandler(int signal);
 void Sys_CrashSignal(int signal);
 int Sys_CrashAppend(char* out, int size, int len, const char* fmt, ...) __attribute__((format(printf, 4, 5)));
 int Sys_CrashHeader(char* out, int size);

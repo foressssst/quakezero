@@ -650,6 +650,14 @@ static qboolean Sys_IsCrash(int signal) {
     }
 }
 
+static volatile sig_atomic_t sys_quitSignal = 0;
+
+void Sys_QuitSignalHandler(int signal) {
+    if (!sys_quitSignal) {
+        sys_quitSignal = signal;
+    }
+}
+
 void Sys_SigHandler(int signal) {
     static qboolean signalcaught = qfalse;
 
@@ -784,13 +792,19 @@ int main(int argc, char** argv) {
     signal(SIGILL, Sys_SigHandler);
     signal(SIGFPE, Sys_SigHandler);
     signal(SIGSEGV, Sys_SigHandler);
-    signal(SIGTERM, Sys_SigHandler);
-    signal(SIGINT, Sys_SigHandler);
+    signal(SIGTERM, Sys_QuitSignalHandler);
+    signal(SIGINT, Sys_QuitSignalHandler);
 
 #ifdef __EMSCRIPTEN__
     emscripten_set_main_loop(Com_Frame, 0, 1);
 #else
     while (1) {
+        if (sys_quitSignal) {
+            char command[64];
+
+            Com_sprintf(command, sizeof(command), "quit Received signal %d\n", (int)sys_quitSignal);
+            Cbuf_ExecuteText(EXEC_NOW, command);
+        }
         Com_Frame();
     }
 #endif

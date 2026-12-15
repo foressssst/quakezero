@@ -1519,10 +1519,18 @@ void NET_Sleep(int msec) {
 
     retval = select(highestfd + 1, &fdr, NULL, NULL, &timeout);
 
-    if (retval == SOCKET_ERROR)
+    if (retval == SOCKET_ERROR) {
+#ifdef _WIN32
+        if (WSAGetLastError() == WSAEINTR)
+            return;
+#else
+        if (errno == EINTR)
+            return;
+#endif
         Com_Printf("Warning: select() syscall failed: %s\n", NET_ErrorString());
-    else if (retval > 0)
+    } else if (retval > 0) {
         NET_Event(&fdr);
+    }
 }
 
 void NET_Restart_f(void) {
