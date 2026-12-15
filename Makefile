@@ -1321,6 +1321,7 @@ Q3OBJ = \
   $(B)/client/cl_main.o \
   $(B)/client/cl_matches.o \
   $(B)/client/cl_update.o \
+  $(B)/client/cl_matchmaking.o \
   $(B)/client/tweetnacl.o \
   $(B)/client/cl_net_chan.o \
   $(B)/client/cl_parse.o \

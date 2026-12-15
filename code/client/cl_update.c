@@ -253,16 +253,16 @@ static void CL_UpdateSinkWrite(clUpdateSink_t* sink, const char* data, int n) {
 }
 
 #ifdef _WIN32
-static qboolean CL_UpdateHttpGet(const char* address, clUpdateSink_t* sink, int timeout) {
+static int CL_UpdateHttpRequest(const char* address, clUpdateSink_t* sink, int timeout, const char* body) {
     URL_COMPONENTS uc;
     wchar_t url[512], host[256], path[512];
     HINTERNET session = NULL, connect = NULL, request = NULL;
-    DWORD status = 0, statusLen = sizeof(status), got = 0;
+    DWORD status = 0, statusLen = sizeof(status), got = 0, bodyLen = body ? (DWORD)strlen(body) : 0;
+    const wchar_t* headers = body ? L"Content-Type: application/json\r\n" : WINHTTP_NO_ADDITIONAL_HEADERS;
     char chunk[16384];
-    qboolean ok = qfalse;
 
     if (!MultiByteToWideChar(CP_UTF8, 0, address, -1, url, ARRAY_LEN(url))) {
-        return qfalse;
+        return 0;
     }
     memset(&uc, 0, sizeof(uc));
     uc.dwStructSize = sizeof(uc);
@@ -271,7 +271,7 @@ static qboolean CL_UpdateHttpGet(const char* address, clUpdateSink_t* sink, int 
     uc.lpszUrlPath = path;
     uc.dwUrlPathLength = ARRAY_LEN(path);
     if (!WinHttpCrackUrl(url, 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS) {
-        return qfalse;
+        return 0;
     }
     session = WinHttpOpen(L"quakezero", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
                           WINHTTP_NO_PROXY_BYPASS, 0);
@@ -280,17 +280,27 @@ static qboolean CL_UpdateHttpGet(const char* address, clUpdateSink_t* sink, int 
         connect = WinHttpConnect(session, host, uc.nPort, 0);
     }
     if (connect) {
-        request = WinHttpOpenRequest(connect, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                     WINHTTP_FLAG_SECURE);
+        request = WinHttpOpenRequest(connect, body ? L"POST" : L"GET", path, NULL, WINHTTP_NO_REFERER,
+                                     WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
     }
-    if (request && WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+    if (request && body) {
+        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+        if (!WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy))) {
+            WinHttpCloseHandle(request);
+            request = NULL;
+        }
+    }
+    if (request && WinHttpSendRequest(request, headers, body ? (DWORD)-1 : 0, (void*)body, bodyLen, bodyLen, 0) &&
         WinHttpReceiveResponse(request, NULL) &&
         WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
-                            &status, &statusLen, WINHTTP_NO_HEADER_INDEX) &&
-        status == 200) {
-        ok = qtrue;
-        while (WinHttpReadData(request, chunk, sizeof(chunk), &got) && got > 0) {
+                            &status, &statusLen, WINHTTP_NO_HEADER_INDEX) && (status == 200 || body)) {
+        BOOL readOk;
+
+        while ((readOk = WinHttpReadData(request, chunk, sizeof(chunk), &got)) && got) {
             CL_UpdateSinkWrite(sink, chunk, (int)got);
+        }
+        if (!readOk && status == 200) {
+            status = 0;
         }
     }
     if (request) {
@@ -302,12 +312,14 @@ static qboolean CL_UpdateHttpGet(const char* address, clUpdateSink_t* sink, int 
     if (session) {
         WinHttpCloseHandle(session);
     }
-    return ok;
+    return (int)status;
 }
 #else
 #define CLU_CURLOPT_WRITEDATA 10001
 #define CLU_CURLOPT_URL 10002
 #define CLU_CURLOPT_TIMEOUT 13
+#define CLU_CURLOPT_POSTFIELDS 10015
+#define CLU_CURLOPT_HTTPHEADER 10023
 #define CLU_CURLOPT_USERAGENT 10018
 #define CLU_CURLOPT_WRITEFUNCTION 20011
 #define CLU_CURLOPT_FOLLOWLOCATION 52
@@ -322,7 +334,7 @@ static size_t CL_UpdateWrite(char* data, size_t size, size_t count, void* user) 
     return size * count;
 }
 
-static qboolean CL_UpdateHttpGet(const char* address, clUpdateSink_t* sink, int timeout) {
+static int CL_UpdateHttpRequest(const char* address, clUpdateSink_t* sink, int timeout, const char* body) {
     static const char* const names[] = {"libcurl.so.4", "libcurl.so", "libcurl.4.dylib", "/usr/lib/libcurl.4.dylib",
                                         "libcurl.dylib"};
     void* (*easyInit)(void);
@@ -330,26 +342,34 @@ static qboolean CL_UpdateHttpGet(const char* address, clUpdateSink_t* sink, int 
     int (*easyPerform)(void*);
     int (*easyGetinfo)(void*, int, ...);
     void (*easyCleanup)(void*);
+    void* (*slistAppend)(void*, const char*);
+    void (*slistFree)(void*);
+    void* headers = NULL;
     void* lib = NULL;
     void* curl;
     long code = 0;
-    qboolean ok = qfalse;
     int i;
 
     if (Q_strncmp(address, "https://", 8)) {
-        return qfalse;
+        return 0;
     }
     for (i = 0; i < (int)ARRAY_LEN(names) && !lib; i++) {
         lib = dlopen(names[i], RTLD_NOW);
     }
     if (!lib) {
-        return qfalse;
+        return 0;
     }
     *(void**)&easyInit = dlsym(lib, "curl_easy_init");
     *(void**)&easySetopt = dlsym(lib, "curl_easy_setopt");
     *(void**)&easyPerform = dlsym(lib, "curl_easy_perform");
     *(void**)&easyGetinfo = dlsym(lib, "curl_easy_getinfo");
     *(void**)&easyCleanup = dlsym(lib, "curl_easy_cleanup");
+    *(void**)&slistAppend = dlsym(lib, "curl_slist_append");
+    *(void**)&slistFree = dlsym(lib, "curl_slist_free_all");
+    if (body && (!slistAppend || !slistFree || !(headers = slistAppend(NULL, "Content-Type: application/json")))) {
+        dlclose(lib);
+        return 0;
+    }
     if (easyInit && easySetopt && easyPerform && easyGetinfo && easyCleanup && (curl = easyInit()) != NULL) {
         easySetopt(curl, CLU_CURLOPT_URL, address);
         easySetopt(curl, CLU_CURLOPT_WRITEFUNCTION, CL_UpdateWrite);
@@ -361,18 +381,41 @@ static qboolean CL_UpdateHttpGet(const char* address, clUpdateSink_t* sink, int 
             easySetopt(curl, CLU_CURLOPT_TIMEOUT, (long)(timeout / 1000));
         }
         easySetopt(curl, CLU_CURLOPT_CONNECTTIMEOUT, (long)(CL_UPDATE_TIMEOUT_MS / 1000));
-        easySetopt(curl, CLU_CURLOPT_FOLLOWLOCATION, 1L);
+        easySetopt(curl, CLU_CURLOPT_FOLLOWLOCATION, body ? 0L : 1L);
+        if (body) {
+            easySetopt(curl, CLU_CURLOPT_POSTFIELDS, body);
+            easySetopt(curl, CLU_CURLOPT_HTTPHEADER, headers);
+        }
         easySetopt(curl, CLU_CURLOPT_NOSIGNAL, 1L);
         easySetopt(curl, CLU_CURLOPT_USERAGENT, "quakezero");
-        if (easyPerform(curl) == 0 && easyGetinfo(curl, CLU_CURLINFO_RESPONSE_CODE, &code) == 0 && code == 200) {
-            ok = qtrue;
+        if (easyPerform(curl) != 0 || easyGetinfo(curl, CLU_CURLINFO_RESPONSE_CODE, &code) != 0) {
+            code = 0;
         }
         easyCleanup(curl);
     }
+    if (headers) {
+        slistFree(headers);
+    }
     dlclose(lib);
-    return ok;
+    return (int)code;
 }
 #endif
+
+static qboolean CL_UpdateHttpGet(const char* address, clUpdateSink_t* sink, int timeout) {
+    return (qboolean)(CL_UpdateHttpRequest(address, sink, timeout, NULL) == 200);
+}
+
+int CL_HttpPostJson(const char* address, const char* body, char* out, int size) {
+    clUpdateSink_t sink;
+    int status;
+
+    Com_Memset(&sink, 0, sizeof(sink));
+    sink.buf = out;
+    sink.size = size;
+    status = CL_UpdateHttpRequest(address, &sink, 10000, body);
+    out[status && sink.used < size - 1 ? sink.used : 0] = '\0';
+    return status;
+}
 
 static qboolean CL_UpdateFetch(const char* address, char* out, int size) {
     clUpdateSink_t sink;

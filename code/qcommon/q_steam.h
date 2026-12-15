@@ -28,6 +28,11 @@ void Steam_GS_UpdateUser(uint64_t steamId, const char* name, int score);
 void Steam_GS_UpdateGameInfo(qboolean force, char* const* factoryTags, int numFactoryTags);
 
 qboolean Steam_RequestServerList(int source);
+qboolean Steam_RequestDuelServers(void);
+qboolean Steam_DuelServersRefreshing(void);
+void Steam_ReleaseDuelServers(void);
+int Steam_DuelServerCount(void);
+qboolean Steam_DuelServerGet(int index, unsigned int* ip, unsigned short* port, int* ping, char* info, int infoSize);
 void Steam_ServerList_f(void);
 qboolean Steam_ServerListRefreshing(void);
 qboolean Steam_RefreshServerList(void);
