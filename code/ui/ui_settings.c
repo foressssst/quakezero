@@ -538,6 +538,10 @@ static qboolean ST_RowShown(int i) {
             return (int)trap_Cvar_VariableValue("cg_damagePlumColorStyle") == 4;
         case ST_ONLY_PLUMOUTLINE:
             return trap_Cvar_VariableValue("cg_damagePlumOutline") > 0.0f;
+        case ST_ONLY_PLUMCOMICCUSTOM:
+            return (int)trap_Cvar_VariableValue("cg_damagePlumComicColorStyle") == 4;
+        case ST_ONLY_PLUMCOMICOUTLINE:
+            return trap_Cvar_VariableValue("cg_damagePlumComicOutline") > 0.0f;
         default:
             break;
     }

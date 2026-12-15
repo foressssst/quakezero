@@ -238,6 +238,17 @@ static const cvarHelp_t cvarHelp[] = {
     {"cg_scorePlums", "shows score changes over players"},
     {"cg_damagePlum", "weapons whose hits show the damage as a number, by their short names\n"
                       "(g mg sg gl rl lg rg pg bfg gh cg ng pl hmg); empty for none"},
+    {"cg_damagePlumComics", "weapons whose full hits show a comic-book sound effect instead of the damage number, by short names (rl rg bfg gl);\n"
+                            "rocket, bfg and grenade launcher show a boom only on full 100 damage, or 300 with quad; railgun shows POW on every hit"},
+    {"cg_damagePlumComicsScale", "size of the comic hit glyphs, 1 = normal, 0.5 to 8"},
+    {"cg_damagePlumComicColorStyle", "colour of comic hit glyphs\n"
+                                     HV("1") "One colour that fades\n"
+                                     HV("2") "By damage\n"
+                                     HV("3") "By weapon\n"
+                                     HV("4") "Custom, " HC("cg_damagePlumComicColor") ""},
+    {"cg_damagePlumComicColor", "colour of comic hit glyphs when " HC("cg_damagePlumComicColorStyle") " is 4, 0xRRGGBBAA"},
+    {"cg_damagePlumComicOutline", "outline around comic hit glyphs, in screen pixels, 0 to 4; 0 = none"},
+    {"cg_damagePlumComicOutlineColor", "colour of the comic hit glyph outline, 0xRRGGBBAA; default black"},
     {"cg_damagePlumColorStyle", "colour of the damage numbers\n"
                                 HV("1") "One colour that fades\n"
                                 HV("2") "By damage\n"

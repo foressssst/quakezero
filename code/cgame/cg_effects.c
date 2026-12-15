@@ -602,9 +602,14 @@ void CG_DrawFloatingEffects(void) {
         }
 
         if (fx->text[0]) {
-            float textScale = cg_damagePlumScale.value;
+            int efont = fx->fontIndex;
+            qboolean comic = efont != 0;
+            float textScale = comic ? cg_damagePlumComicsScale.value : cg_damagePlumScale.value;
+            float maxScale = comic ? 8.0f : 4.0f;
+            int outlinePixels = comic ? cg_damagePlumComicOutline.integer : cg_damagePlumOutline.integer;
+            const char* outlineColor = comic ? cg_damagePlumComicOutlineColor.string : cg_damagePlumOutlineColor.string;
 
-            if (textScale < 0.5f || textScale > 4.0f) {
+            if (textScale < 0.5f || textScale > maxScale) {
                 textScale = 1.0f;
             }
             if (cg_damagePlumPop.integer && fx->type == FE_DAMAGE_NUMBER && fx->popTime) {
@@ -613,23 +618,27 @@ void CG_DrawFloatingEffects(void) {
                 if (dt >= 0 && dt < 150) {
                     float k = 1.0f - dt / 150.0f;
                     float pop = 1.0f + 0.6f * k * k;
-                    float h = (float)CG_DrawTextHeight(fx->text, 0.15f * textScale, 0, 0);
+                    float w, h;
 
+                    CG_MeasureTextInFont(fx->text, efont, 0.15f * textScale, &w, &h);
                     my -= h * (pop - 1.0f) * 0.5f;
                     textScale *= pop;
                 }
             }
-            if (textScale == 1.0f && cg_damagePlumOutline.integer <= 0) {
-                CG_DrawText(sx - size * 0.5f + mx, sy - size + my, 0, 0.15f,
-                            fx->color, fx->text, 0, 0, 0);
+            if (textScale == 1.0f && outlinePixels <= 0) {
+                CG_DrawTextInFont(sx - size * 0.5f + mx, sy - size + my, efont, 0.15f,
+                                  fx->color, fx->text, 0);
             } else {
-                float grow = (float)(CG_DrawTextWidth(fx->text, 0.15f * textScale, 0, 0) -
-                                     CG_DrawTextWidth(fx->text, 0.15f, 0, 0));
+                float scaledW, baseW, grow;
                 float outlineRGB[3];
 
-                CG_ParseHexRGB(cg_damagePlumOutlineColor.string, outlineRGB);
-                CG_DrawTextOutlined(sx - size * 0.5f + mx - grow * 0.5f, sy - size + my, 0, 0.15f * textScale,
-                                    fx->color, fx->text, cg_damagePlumOutline.integer, outlineRGB);
+                CG_MeasureTextInFont(fx->text, efont, 0.15f * textScale, &scaledW, NULL);
+                CG_MeasureTextInFont(fx->text, efont, 0.15f, &baseW, NULL);
+                grow = scaledW - baseW;
+                CG_ParseHexRGB(outlineColor, outlineRGB);
+                CG_DrawTextOutlined(sx - size * 0.5f + mx - grow * 0.5f, sy - size + my, efont,
+                                    0.15f * textScale, fx->color, fx->text,
+                                    outlinePixels, outlineRGB);
             }
         }
 
@@ -664,9 +673,13 @@ static const vec4_t cg_damagePlumWeaponColors[16] = {
 };
 
 static void CG_SetDamagePlumColor(floatingEffect_t* fx, int damage, int weapon) {
-    switch (cg_damagePlumColorStyle.integer) {
+    qboolean comic = fx->fontIndex != 0;
+    int colorStyle = comic ? cg_damagePlumComicColorStyle.integer : cg_damagePlumColorStyle.integer;
+    const char* customColor = comic ? cg_damagePlumComicColor.string : cg_damagePlumColor.string;
+
+    switch (colorStyle) {
     case 4:
-        CG_ParseHexRGB(cg_damagePlumColor.string, fx->color);
+        CG_ParseHexRGB(customColor, fx->color);
         fx->color[3] = 1.0f;
         break;
     case 3:
@@ -721,6 +734,66 @@ static void CG_SetDamagePlumTiming(floatingEffect_t* fx, float holdMs) {
     fx->fadeStart = holdMs + (fx->ospRise ? 900.0f : 600.0f);
 }
 
+static int cg_damagePlumComicsFont = -1;
+static qboolean cg_damagePlumComicsFontTried;
+
+static int CG_DamagePlumComicsFont(void) {
+    if (!cg_damagePlumComicsFontTried) {
+        cg_damagePlumComicsFontTried = qtrue;
+        cg_damagePlumComicsFont = trap_R_Font_Register("fonts/soundfx.ttf");
+    }
+    return cg_damagePlumComicsFont;
+}
+
+static qboolean CG_DamagePlumComicGlyph(int damage, int weapon, char glyph[2]) {
+    static const char boomGlyphs[] = "rVWX%)dewG";
+    static const char powGlyphs[] = "]Mau[{";
+    const char* glyphs;
+
+    if (!cg_damagePlumComics.string[0] ||
+        !(BG_ParseWeaponStringtoFlag(cg_damagePlumComics.string) & (1 << weapon))) {
+        return qfalse;
+    }
+
+    switch (weapon) {
+    case WP_ROCKET_LAUNCHER:
+    case WP_BFG:
+    case WP_GRENADE_LAUNCHER:
+        if (damage != 100 && damage != 300) {
+            return qfalse;
+        }
+        glyphs = boomGlyphs;
+        break;
+    case WP_RAILGUN:
+        glyphs = powGlyphs;
+        break;
+    default:
+        return qfalse;
+    }
+
+    glyph[0] = glyphs[rand() % (int)strlen(glyphs)];
+    glyph[1] = '\0';
+    return qtrue;
+}
+
+static void CG_SetDamagePlumText(floatingEffect_t* fx, int damage, int weapon) {
+    char glyph[2];
+
+    if (CG_DamagePlumComicGlyph(damage, weapon, glyph)) {
+        int font = CG_DamagePlumComicsFont();
+
+        if (font >= 0) {
+            fx->text[0] = glyph[0];
+            fx->text[1] = '\0';
+            fx->fontIndex = font;
+            return;
+        }
+    }
+
+    fx->fontIndex = 0;
+    Com_sprintf(fx->text, sizeof(fx->text), "%i", damage);
+}
+
 static floatingEffect_t* CG_SpawnDamagePlum(int damage, int weapon, const vec3_t org) {
     floatingEffect_t* fx = CG_AllocFloatingEffect();
 
@@ -732,7 +805,9 @@ static floatingEffect_t* CG_SpawnDamagePlum(int damage, int weapon, const vec3_t
     fx->ospRise = cg_damagePlumMotion.integer == 4;
     CG_SetDamagePlumTiming(fx, 0.0f);
     fx->doFade = 1;
+    fx->damage = damage;
 
+    CG_SetDamagePlumText(fx, damage, weapon);
     CG_SetDamagePlumColor(fx, damage, weapon);
 
     CG_PlaceDamagePlum(fx, org, qtrue);
@@ -759,8 +834,6 @@ static floatingEffect_t* CG_SpawnDamagePlum(int damage, int weapon, const vec3_t
         break;
     }
     fx->popTime = cg.time;
-
-    Com_sprintf(fx->text, sizeof(fx->text), "%i", damage);
     return fx;
 }
 
@@ -823,12 +896,13 @@ static void CG_GrowDamagePlum(int damage, int weapon, vec3_t org) {
     }
 
     if (fx) {
-        damage += atoi(fx->text);
+        damage += fx->damage;
         if (damage > 99999) {
             damage = 99999;
         }
+        fx->damage = damage;
+        CG_SetDamagePlumText(fx, damage, weapon);
         CG_SetDamagePlumColor(fx, damage, weapon);
-        Com_sprintf(fx->text, sizeof(fx->text), "%i", damage);
     } else {
         fx = CG_SpawnDamagePlum(damage, weapon, org);
         if (!fx) {
@@ -949,7 +1023,7 @@ void CG_DamagePlum(int damage, int weapon, vec3_t org) {
                 if (cg.time - fx->spawnTime > stackTime) {
                     continue;
                 }
-                damage += atoi(fx->text);
+                damage += fx->damage;
                 fx->active = 0;
             }
         }
