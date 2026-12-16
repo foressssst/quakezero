@@ -6,6 +6,8 @@ const MAX_BODY = 300000;
 const MAX_SERVERS = 4096;
 const MAX_PING = 50;
 const MAX_ELO_DIFF = 150;
+const RELAX_MATCH_AFTER = 7 * 60;
+const RELAXED_PING_DIFF = 30;
 const DEFAULT_OPPONENT_ELO = 1500;
 const DEFAULT_PING_DIFF = 15;
 const QUEUE_LEASE = 45;
@@ -160,7 +162,7 @@ function refreshLiveGames(PDO $db): void
     }
 }
 
-function liveOpponent(array $player, array $live, array $reserved): ?array
+function liveOpponent(array $player, array $live, array $reserved, bool $relaxed): ?array
 {
     $servers = $player['servers'];
     $match = null;
@@ -176,7 +178,7 @@ function liveOpponent(array $player, array $live, array $reserved): ?array
         $rating = $rating === false ? DEFAULT_OPPONENT_ELO : $rating;
         $difference = abs($player['elo'] - $rating);
         $candidate = [$difference, $servers[$server]['ping'], $server];
-        if ($difference <= MAX_ELO_DIFF && ($score === null || $candidate < $score)) {
+        if (($relaxed || $difference <= MAX_ELO_DIFF) && ($score === null || $candidate < $score)) {
             $score = $candidate;
             $match = ['address' => $server, 'steamid' => $steamid, 'elo' => $rating];
         }
@@ -184,11 +186,12 @@ function liveOpponent(array $player, array $live, array $reserved): ?array
     return $match;
 }
 
-function queueOpponent(array $player, iterable $queue, array $occupied, int $maxPingDiff, int $now): ?array
+function queueOpponent(array $player, iterable $queue, array $occupied, int $maxPingDiff, int $now, int $relaxBefore): ?array
 {
     $match = null;
     $score = null;
     foreach ($queue as $other) {
+        $pingLimit = min($player['created_at'], $other['created_at']) <= $relaxBefore ? RELAXED_PING_DIFF : $maxPingDiff;
         $otherServers = eligibleServers(json_decode($other['servers'], true, 16, JSON_THROW_ON_ERROR), $now);
         foreach (array_intersect_key($player['servers'], $otherServers) as $address => $server) {
             if (isset($occupied[$address])) {
@@ -197,7 +200,7 @@ function queueOpponent(array $player, iterable $queue, array $occupied, int $max
             $ping = $server['ping'];
             $otherPing = $otherServers[$address]['ping'];
             $pingDiff = abs($ping - $otherPing);
-            if ($pingDiff > $maxPingDiff) {
+            if ($pingDiff > $pingLimit) {
                 continue;
             }
             $candidate = [
@@ -298,6 +301,7 @@ function updateQueue(PDO $db, string $action, string $token, ?array $join, array
         $insert->execute([$token, $join['steamid'], $join['elo'], json_encode($join['servers'], JSON_THROW_ON_ERROR),
                           $now, $now + QUEUE_LEASE]);
         $player = $join;
+        $player['created_at'] = $now;
     } else {
         $player['servers'] = json_decode($player['servers'], true, 16, JSON_THROW_ON_ERROR);
         foreach ($rejected as $address) {
@@ -316,7 +320,9 @@ function updateQueue(PDO $db, string $action, string $token, ?array $join, array
                                    WHERE status = 'matched' AND expires_at > ?");
     $reservations->execute([$now]);
     $reserved = array_fill_keys($reservations->fetchAll(PDO::FETCH_COLUMN), true);
-    $match = liveOpponent($player, $live, $reserved);
+    $relaxBefore = $now - RELAX_MATCH_AFTER;
+    $relaxed = $player['created_at'] <= $relaxBefore;
+    $match = liveOpponent($player, $live, $reserved, $relaxed);
     if (!$match) {
         foreach ($live as $game) {
             if (isAddress($game['server'] ?? null)) {
@@ -324,11 +330,13 @@ function updateQueue(PDO $db, string $action, string $token, ?array $join, array
             }
         }
         $opponents = $db->prepare("SELECT token, steamid, elo, servers, created_at FROM matchmaking_queue
-                                    WHERE status = 'queued' AND elo BETWEEN ? AND ? AND expires_at > ? AND token <> ?");
-        $opponents->execute([$player['elo'] - MAX_ELO_DIFF, $player['elo'] + MAX_ELO_DIFF, $now, $token]);
+                                    WHERE status = 'queued' AND expires_at > ? AND token <> ?
+                                    AND (? = 1 OR created_at <= ? OR elo BETWEEN ? AND ?)");
+        $opponents->execute([$now, $token, (int) $relaxed, $relaxBefore,
+                            $player['elo'] - MAX_ELO_DIFF, $player['elo'] + MAX_ELO_DIFF]);
         $pingRange = getenv('MM_PING_DIFF');
         $maxPingDiff = $pingRange !== false ? min(MAX_PING, max(0, (int) $pingRange)) : DEFAULT_PING_DIFF;
-        $match = queueOpponent($player, $opponents, $reserved, $maxPingDiff, $now);
+        $match = queueOpponent($player, $opponents, $reserved, $maxPingDiff, $now, $relaxBefore);
     }
     if (!$match) {
         return ['status' => 'queued'];

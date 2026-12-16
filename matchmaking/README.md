@@ -63,6 +63,8 @@ When pairing two players from the queue, the service chooses a shared server wit
 
 Both ways of finding a match use the `MAX_ELO_DIFF` constant in [`matchmaking.php`](matchmaking.php), set to 150. The `MM_PING_DIFF` environment variable sets the maximum ping difference for queue pairs, with a default of 15 ms.
 
+After seven minutes of waiting, the Elo difference limit is lifted. For a queue pair, the relaxed rules apply as soon as either player has waited seven minutes, with a maximum ping difference of 30 ms. Each player's ping to the selected server must still be 50 ms or less.
+
 ## Queue lifecycle
 
 The client polls every three seconds. While clients are polling, the service refreshes the shared `nowplaying` cache at most once every 10 seconds. A queued ticket expires after 45 seconds without a renewal. A matched ticket can return its server for 30 seconds.
