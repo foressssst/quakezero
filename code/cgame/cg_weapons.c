@@ -488,7 +488,7 @@ static void CG_SpawnRailTrail(centity_t* cent, vec3_t origin) {
     if (!cent->pe.railgunFlash) {
         return;
     }
-    cent->pe.railgunFlash = qtrue;
+    cent->pe.railgunFlash = qfalse;
     ci = &cgs.clientinfo[cent->currentState.clientNum];
     CG_RailTrail(ci, origin, cent->pe.railgunImpact);
 }

@@ -517,7 +517,8 @@ static void CG_CheckAutoFire(void) {
         return;
     }
 
-    if (cgs.freezeEnd || (cg.predictedPlayerState.pm_flags & PMF_PAUSED)) {
+    if ((cgs.freezeEnd > 0 && cg.time >= cgs.freezeEnd && (cgs.pauseEnd == 0 || cg.time < cgs.pauseEnd)) ||
+        (cg.predictedPlayerState.pm_flags & PMF_PAUSED)) {
         return;
     }
 

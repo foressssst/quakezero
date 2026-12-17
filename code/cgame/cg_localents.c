@@ -287,6 +287,11 @@ void CG_AddFadeRGB(localEntity_t* le) {
     re = &le->refEntity;
 
     c = (le->endTime - cg.time) * le->lifeRate;
+    if (c > 1.0f) {
+        c = 1.0f;
+    } else if (c < 0.0f) {
+        c = 0.0f;
+    }
     c *= 0xff;
 
     re->shaderRGBA[0] = le->color[0] * c;
@@ -662,7 +667,7 @@ void CG_AddLocalEntities(void) {
     for (; le != &cg_activeLocalEntities; le = next) {
         next = le->prev;
 
-        if (cg.time >= le->endTime) {
+        if (cg.time >= le->endTime || cg.time < le->startTime) {
             CG_FreeLocalEntity(le);
             continue;
         }
