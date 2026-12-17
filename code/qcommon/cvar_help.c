@@ -445,7 +445,10 @@ static const cvarHelp_t cvarHelp[] = {
     {"cg_teamLowerColor", "colour of the forced teammate model's legs, as 0xRRGGBBAA"},
     {"cg_forceEnemyWeaponColor", "enemies' weapons take the enemy model's colours"},
     {"cg_forceTeamWeaponColor", "teammates' weapons take the teammate model's colours"},
-    {"cg_deadBodyDarken", "darkens dead bodies to " HC("cg_deadBodyColor")},
+    {"cg_deadBodyDarken", "milliseconds after death before dead bodies darken to " HC("cg_deadBodyColor") "\n"
+                          HV("0") "Disabled\n"
+                          HV("1") "Immediately (legacy behavior)\n"
+                          HV("2+") "Delay in milliseconds"},
     {"cg_deadBodyColor", "colour of dead bodies, as 0xRRGGBBAA"},
     {"cg_playerLean", "players lean into their strafes"},
     {"cg_shadows", "players' shadows"},
@@ -639,6 +642,8 @@ static const cvarHelp_t cvarHelp[] = {
     {"g_vampiricDamage", "fraction of the damage you deal that comes back to you as health"},
     {"g_respawn_delay_min", "fewest milliseconds before a dead player can respawn"},
     {"g_respawn_delay_max", "most milliseconds before a dead player respawns"},
+    {"g_corpseGibResistance", "extra damage a dead body absorbs before it gibs; 0 is vanilla"},
+    {"g_corpseLifetime", "milliseconds a dead body stays before disappearing; default 6500"},
     {"g_railJump", "railgun shots push you back, for rail jumps"},
     {"g_guidedRocket", "rockets follow the shooter's aim"},
     {"g_lightningDischarge", "a lightning gun fired under water discharges into the water"},

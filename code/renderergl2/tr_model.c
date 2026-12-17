@@ -20,6 +20,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "tr_local.h"
+#include "../ragdoll/ragdoll_rig.h"
+#include <stdlib.h>
 
 #define LL(x) x = LittleLong(x)
 
@@ -1194,4 +1196,54 @@ void R_ModelBounds(qhandle_t handle, vec3_t mins, vec3_t maxs) {
 
     VectorClear(mins);
     VectorClear(maxs);
+}
+
+static int RD_RendererReadFile(const char* name, void** buffer) {
+    return ri.FS_ReadFile(name, buffer);
+}
+
+static void RD_RendererFreeFile(void* buffer) {
+    ri.FS_FreeFile(buffer);
+}
+
+qhandle_t RE_RegisterRagdollModel(const char* modelName, const char* headModelName, int part) {
+    char name[MAX_QPATH];
+    model_t* mod;
+    qhandle_t hModel;
+    void* buf;
+    int size;
+
+    if (!modelName || !modelName[0] || part < 0 || part >= RD_MODEL_COUNT) {
+        return 0;
+    }
+    Com_sprintf(name, sizeof(name), "ragdoll/%s/%s/%d", modelName, (headModelName && headModelName[0]) ? headModelName : modelName, part);
+    for (hModel = 1; hModel < tr.numModels; hModel++) {
+        mod = tr.models[hModel];
+        if (!strcmp(mod->name, name)) {
+            return mod->type == MOD_BAD ? 0 : hModel;
+        }
+    }
+    mod = R_AllocModel();
+    if (!mod) {
+        ri.Printf(PRINT_WARNING, "RE_RegisterRagdollModel: R_AllocModel() failed for '%s'\n", name);
+        return 0;
+    }
+    Q_strncpyz(mod->name, name, sizeof(mod->name));
+    mod->type = MOD_BAD;
+    mod->numLods = 0;
+
+    buf = RD_BuildIQM(modelName, headModelName, part, RD_RendererReadFile, RD_RendererFreeFile, &size);
+    if (!buf || size <= 0) {
+        if (buf) {
+            free(buf);
+        }
+        return 0;
+    }
+    if (!R_LoadIQM(mod, buf, size, name)) {
+        free(buf);
+        mod->type = MOD_BAD;
+        return 0;
+    }
+    free(buf);
+    return mod->index;
 }

@@ -179,7 +179,7 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_GAME, "Impact Sparks", "cg_impactsparks", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Customize whether hit players create sparks, and how long they last.", 0},
     {ST_TAB_GAME, "Sparks Velocity", "cg_impactsparksvelocity", ST_RANGE, -128.0f, 128.0f, 8.0f, NULL, 0, "The direction and speed in which impact spark embers float.", 0},
     {ST_TAB_GAME, "Player Taunts", "cg_allowtaunt", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Toggle whether you hear players' taunt gestures.", 0},
-    {ST_TAB_GAME, "Darken Dead Bodies", "cg_deadbodydarken", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Desaturate and darken the corpse of a dead player using a brightskin.", 0},
+    {ST_TAB_GAME, "Darken Dead Bodies (ms)", "cg_deadbodydarken", ST_RANGE, 0.0f, 30000.0f, 500.0f, NULL, 0, "Time after death before a corpse is darkened using cg_deadBodyColor. 0 is off, 1 is immediate, 2 or more is a delay in milliseconds.", 0},
     {ST_TAB_GAME, "Spectator Count", "ch_drawspectators", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Show how many players are watching you, next to the FPS counter. The server has to send it.", 0},
     {ST_TAB_GAME, "Field of View", "cg_fov", ST_RANGE, 10.0f, 130.0f, 1.0f, NULL, 0, "Field of Vision, how wide of an area you can see.", 1},
     {ST_TAB_GAME, "Ultrawide View", "cg_fovaspect", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Expands the horizontal field of view on screens wider than 16:9 instead of stretching the image.", 1},

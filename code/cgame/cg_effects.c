@@ -1286,16 +1286,11 @@ static void CG_GibPlayerBodyParts(vec3_t playerOrigin) {
     }
 }
 
-void CG_GibPlayer(vec3_t playerOrigin, vec3_t dir) {
+static void CG_GibPlayerElectro(vec3_t playerOrigin, vec3_t dir) {
     vec3_t gibDir, origin, velocity;
     vec3_t aimedVelocity, looseVelocity;
     float gibVelocity, gibJump, mix;
     int count, i;
-
-    if (cgs.media.gibSkull) {
-        CG_GibPlayerBodyParts(playerOrigin);
-        return;
-    }
 
     count = cg_gibCount.integer;
     if (count < 1) {
@@ -1362,6 +1357,26 @@ void CG_GibPlayer(vec3_t playerOrigin, vec3_t dir) {
                       crandom() * cg_gibFloatingRandomness.value;
 
         CG_LaunchElectroGibSpark(origin, velocity);
+    }
+}
+
+void CG_GibPlayer(vec3_t playerOrigin, vec3_t dir) {
+    if (cgs.media.gibSkull) {
+        CG_GibPlayerBodyParts(playerOrigin);
+        return;
+    }
+    CG_GibPlayerElectro(playerOrigin, dir);
+}
+
+void CG_GibPlayerSparks(vec3_t playerOrigin, vec3_t dir) {
+    CG_GibPlayerElectro(playerOrigin, dir);
+}
+
+void CG_GibPlayerGibs(vec3_t playerOrigin, vec3_t dir) {
+    if (cgs.media.gibSkull) {
+        CG_GibPlayerBodyParts(playerOrigin);
+    } else {
+        CG_GibPlayerElectro(playerOrigin, dir);
     }
 }
 

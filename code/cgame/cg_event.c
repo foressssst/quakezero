@@ -1096,6 +1096,11 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
             break;
         case EV_FIRE_WEAPON:
             DEBUGNAME("EV_FIRE_WEAPON");
+            if (es->weapon == WP_GAUNTLET) {
+                CG_RagdollOnGauntletFire(cent, es);
+            } else {
+                CG_RagdollOnWeaponFire(cent, es);
+            }
             CG_FireWeapon(cent);
             break;
 
@@ -1244,24 +1249,28 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
         case EV_MISSILE_HIT:
             DEBUGNAME("EV_MISSILE_HIT");
             ByteToDir(es->eventParm, dir);
+            CG_RagdollOnWeaponEvent(es, position, event);
             CG_MissileHitPlayer(es->weapon, position, dir, es->otherEntityNum);
             break;
 
         case EV_MISSILE_MISS:
             DEBUGNAME("EV_MISSILE_MISS");
             ByteToDir(es->eventParm, dir);
+            CG_RagdollOnWeaponEvent(es, position, event);
             CG_MissileHitWall(es->weapon, 0, position, dir, IMPACTSOUND_DEFAULT);
             break;
 
         case EV_MISSILE_MISS_METAL:
             DEBUGNAME("EV_MISSILE_MISS_METAL");
             ByteToDir(es->eventParm, dir);
+            CG_RagdollOnWeaponEvent(es, position, event);
             CG_MissileHitWall(es->weapon, 0, position, dir, IMPACTSOUND_METAL);
             break;
 
         case EV_RAILTRAIL:
             DEBUGNAME("EV_RAILTRAIL");
             cent->currentState.weapon = WP_RAILGUN;
+            CG_RagdollOnWeaponEvent(es, position, event);
 
             if (!cg_nopredict.integer && !cg.demoPlayback && !cg.renderingThirdPerson &&
                 cg_predictLocalRailshots.integer &&
@@ -1281,16 +1290,19 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
         case EV_BULLET_HIT_WALL:
             DEBUGNAME("EV_BULLET_HIT_WALL");
             ByteToDir(es->eventParm, dir);
+            CG_RagdollOnWeaponEvent(es, position, event);
             CG_Bullet(es->pos.trBase, es->otherEntityNum, dir, qfalse, ENTITYNUM_WORLD);
             break;
 
         case EV_BULLET_HIT_FLESH:
             DEBUGNAME("EV_BULLET_HIT_FLESH");
+            CG_RagdollOnWeaponEvent(es, position, event);
             CG_Bullet(es->pos.trBase, es->otherEntityNum, dir, qtrue, es->eventParm);
             break;
 
         case EV_SHOTGUN:
             DEBUGNAME("EV_SHOTGUN");
+            CG_RagdollOnWeaponEvent(es, position, event);
             CG_ShotgunFire(es);
             break;
 
@@ -1626,15 +1638,18 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
         case EV_DEATH3:
             DEBUGNAME("EV_DEATHx");
             trap_S_StartSound(NULL, es->number, CHAN_VOICE, CG_CustomSound(es->number, va("*death%i.wav", event - EV_DEATH1 + 1)));
+            CG_RagdollOnDeath(cent);
             break;
 
         case EV_DROWN:
             DEBUGNAME("EV_DROWN");
             trap_S_StartSound(NULL, es->number, CHAN_VOICE, CG_CustomSound(es->number, "*drown.wav"));
+            CG_RagdollOnDeath(cent);
             break;
 
         case EV_OBITUARY:
             DEBUGNAME("EV_OBITUARY");
+            CG_RagdollOnObituary(es);
             CG_StreamerFrag(es);
             if (es->otherEntityNum2 == cg.snap->ps.clientNum && es->otherEntityNum != es->otherEntityNum2) {
                 CG_DamagePlumKill();
@@ -1675,8 +1690,10 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
             trap_S_StartSound(NULL, es->number, CHAN_ITEM, cgs.media.armorPickupSound);
             break;
 
-        case EV_GIB_PLAYER:
+        case EV_GIB_PLAYER: {
+            qboolean ragdollHandled;
             DEBUGNAME("EV_GIB_PLAYER");
+            ragdollHandled = CG_RagdollOnGibEvent(cent, es);
             if (!(es->eFlags & EF_KAMIKAZE)) {
                 if (cgs.media.gibSkull) {
                     trap_S_StartSound(NULL, es->number, CHAN_BODY,
@@ -1692,8 +1709,11 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
             } else {
                 dir[2] += 0.6f;
             }
-            CG_GibPlayer(cent->lerpOrigin, dir);
+            if (!ragdollHandled) {
+                CG_GibPlayer(cent->lerpOrigin, dir);
+            }
             break;
+        }
 
         case EV_DEBUG_LINE:
             DEBUGNAME("EV_DEBUG_LINE");
@@ -1748,6 +1768,7 @@ void CG_EntityEvent(centity_t* cent, vec3_t position) {
         case EV_MISSILE_MISS_DMGTHROUGH:
             DEBUGNAME("EV_MISSILE_MISS_DMGTHROUGH");
             ByteToDir(es->eventParm, dir);
+            CG_RagdollOnWeaponEvent(es, position, event);
             CG_MissileHitWall_DmgThrough(position, dir, es->weapon);
             break;
         case EV_THAW_PLAYER:
@@ -1912,6 +1933,7 @@ void CG_CheckEvents(centity_t* cent) {
 
     BG_EvaluateTrajectory(&cent->currentState.pos, cg.snap->serverTime, cent->lerpOrigin);
     CG_SetEntitySoundPosition(cent);
+    CG_RagdollSetEventTime(cg.snap->serverTime);
 
     CG_EntityEvent(cent, cent->lerpOrigin);
 }
