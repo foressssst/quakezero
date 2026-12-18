@@ -39,7 +39,8 @@ typedef enum {
     HM_HIT_ERROR_OK,
     HM_HIT_NOTES,
     HM_HIT_NOTES_LATER,
-    HM_HIT_NOTES_UPDATE
+    HM_HIT_NOTES_UPDATE,
+    HM_HIT_MATCHMAKING
 } hmHitType_t;
 
 #define HM_MENU_MAIN 0
@@ -252,6 +253,60 @@ static void UI_Home_DrawContext(void) {
     }
 }
 
+static void UI_Home_DrawSearch(float x, float y, float width, const char* status, const char* elapsed) {
+    float height = SM_WEB_BUTTON_H;
+    float w = MIN(width - 16.0f, 238.0f);
+    float left = x + (width - w) * 0.5f;
+    float cancelSize = height - 8.0f;
+    float cancelX = left + w - cancelSize - 4.0f;
+    float textX = left + 10.0f;
+    float timeX = cancelX - 10.0f - SM_AdvanceBold(FONT_SANS, 15.0f, elapsed, -1, qtrue);
+    float baseline = SM_Baseline(FONT_SANS, 15.0f, y, height);
+    qboolean canCancel = (qboolean)(trap_Cvar_VariableValue("cl_matchmakingActive") != 0);
+
+    SM_Fill(left, y, w, height, smRaised, NULL);
+    SM_Border(left, y, w, height, 1, smBorder, NULL);
+    SM_Text(textX, baseline, FONT_SANS, 15.0f, smText, status,
+            SM_Fit(FONT_SANS, 15.0f, status, timeX - textX - 10.0f), qfalse);
+    SM_Text(timeX, baseline, FONT_SANS, 15.0f, smGold, elapsed, -1, qtrue);
+
+    if (canCancel) {
+        qboolean over = SM_Over(HM_HIT_MATCHMAKING, 1);
+        float crossInset = (cancelSize - 11.0f) * 0.5f;
+
+        SM_Fill(cancelX, y + 4.0f, cancelSize, cancelSize, over ? smWebButtonHover : smWebButton, NULL);
+        SM_Cross(cancelX + crossInset, y + 4.0f + crossInset, 10.0f, over ? smGold : smText);
+        SM_Hit(cancelX - 4.0f, y, cancelSize + 8.0f, height, HM_HIT_MATCHMAKING, 1, NULL);
+    }
+}
+
+static void UI_Home_DrawMatchmaking(float x, float y, float width) {
+    char elapsed[16];
+    char status[96];
+    int starts[SM_MAX_LINES], lengths[SM_MAX_LINES];
+    const char* label = "Play Now!";
+    float buttonWidth = SM_WebButtonWidth(label);
+    float buttonX = x + (width - buttonWidth) * 0.5f;
+    int lines, i;
+
+    trap_Cvar_VariableStringBuffer("cl_matchmakingStatus", status, sizeof(status));
+    trap_Cvar_VariableStringBuffer("cl_matchmakingElapsed", elapsed, sizeof(elapsed));
+    if (elapsed[0]) {
+        UI_Home_DrawSearch(x, y, width, status, elapsed);
+        return;
+    }
+
+    SM_WebButton(buttonX, y, buttonWidth, label, qfalse, SM_Over(HM_HIT_MATCHMAKING, 0), NULL);
+    SM_Hit(buttonX, y, buttonWidth, SM_WEB_BUTTON_H, HM_HIT_MATCHMAKING, 0, NULL);
+    lines = SM_Wrap(FONT_SANS, 15.0f, status, width - 16.0f, starts, lengths);
+    for (i = 0; i < lines; i++) {
+        float lineWidth = SM_Advance(FONT_SANS, 15.0f, status + starts[i], lengths[i]);
+
+        SM_Text(x + (width - lineWidth) * 0.5f, y + SM_WEB_BUTTON_H + 20.0f + i * 18.0f,
+                FONT_SANS, 15.0f, smText, status + starts[i], lengths[i], qfalse);
+    }
+}
+
 void UI_Home_PageTop(int active) {
     char name[MAX_CVAR_VALUE_STRING];
     float top = -smTop / smScale;
@@ -329,6 +384,10 @@ void UI_Home_PageTop(int active) {
                       qtrue);
         SM_Centered(HF_COL_X + HF_LIST_W * 0.5f, SM_Baseline(FONT_SANS, 15.0f, colTop + 105.0f, 24.0f), 15.0f, smText,
                     "Not in a lobby.", qfalse);
+
+        if (!UI_Home_InMatch()) {
+            UI_Home_DrawMatchmaking(HF_COL_X, colTop + 145.0f, HF_LIST_W);
+        }
 
         UI_Home_FriendRefresh();
         if (hvf.count > 0) {
@@ -482,6 +541,10 @@ qboolean UI_Home_NavClick(void) {
     }
     if (!hit) {
         return qfalse;
+    }
+    if (hit->type == HM_HIT_MATCHMAKING) {
+        trap_Cmd_ExecuteText(EXEC_APPEND, "matchmaking_toggle\n");
+        return qtrue;
     }
     if (hit->type == HM_HIT_TAB) {
         hfOpen = hit->index;
@@ -847,6 +910,11 @@ static void UI_Home_DrawColumn(void) {
     if (hr.logo) {
         SM_Pic(colX + SM_Len(colW * 0.05f), top + SM_Len(colW * 0.15f), UI_Home_LogoW(), UI_Home_LogoH(), hr.logo,
                NULL);
+    }
+
+    if (!UI_Home_InMatch()) {
+        UI_Home_DrawMatchmaking(colX, y, colW);
+        y += SM_WEB_BUTTON_H + 52.0f;
     }
 
     for (i = 0; i < HM_MAX_ITEMS; i++) {

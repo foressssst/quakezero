@@ -1810,6 +1810,7 @@ void CL_Connect_f(void) {
         return;
     }
 
+    CL_MatchmakingCancel();
     if (CL_IntroHold(CL_ConnectCommand())) {
         return;
     }
@@ -3354,6 +3355,7 @@ void CL_Frame(int msec) {
 
     if (com_serviceFrame) {
         CL_SteamServersFrame();
+        CL_MatchmakingFrame();
 
         CL_WorkshopFrame();
         CL_WarmPlayers();
@@ -4011,6 +4013,7 @@ void CL_Init(void) {
     cl_autoReconnect = Cvar_Get("cl_autoReconnect", "1", CVAR_ARCHIVE);
     Cvar_Get("cl_redirectButtons", "", CVAR_ROM);
     CL_UpdateInit();
+    CL_MatchmakingInit();
 #ifdef USE_CURL_DLOPEN
     cl_cURLLib = Cvar_Get("cl_cURLLib", DEFAULT_CURL_LIB, CVAR_ARCHIVE | CVAR_PROTECTED);
 #endif
@@ -4178,6 +4181,7 @@ void CL_Shutdown(char* finalmsg, qboolean disconnect, qboolean quit) {
     }
     recursive = qtrue;
 
+    CL_MatchmakingShutdown(quit);
     noGameRestart = quit;
 
     CL_Discord_Shutdown();
@@ -4195,6 +4199,7 @@ void CL_Shutdown(char* finalmsg, qboolean disconnect, qboolean quit) {
     Cmd_RemoveCommand("snd_restart");
     Cmd_RemoveCommand("vid_restart");
     Cmd_RemoveCommand("disconnect");
+    Cmd_RemoveCommand("matchmaking_toggle");
     Cmd_RemoveCommand("record");
     Cmd_RemoveCommand("demowindow");
     Cmd_RemoveCommand("video");

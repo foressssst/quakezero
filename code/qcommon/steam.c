@@ -300,6 +300,8 @@ typedef struct {
     void* listRequest;
     qboolean listRefreshing;
     steamListResponse_t listResponse;
+    void* duelRequest;
+    steamListResponse_t duelResponse;
     int numServers;
     steamServer_t servers[STEAM_MAX_SERVERS];
     int serverIndex[STEAM_MAX_SERVERS];
@@ -1621,6 +1623,7 @@ qboolean Steam_GS_Running(void) {
 }
 
 void Steam_Shutdown(void) {
+    Steam_ReleaseDuelServers();
     if (st.UnregisterCallback) {
         if (st.authResponse.vtable) {
             st.UnregisterCallback(&st.authResponse);
@@ -1878,7 +1881,9 @@ static void Steam_ServerListAdd(void* request, int index) {
 }
 
 static void STEAM_CB Steam_CB_ServerResponded(STEAM_CB_SELF, void* request, int index) {
-    Steam_ServerListAdd(request, index);
+    if (self == &st.listResponse) {
+        Steam_ServerListAdd(request, index);
+    }
 }
 
 static void STEAM_CB Steam_CB_ServerFailedToRespond(STEAM_CB_SELF, void* request, int index) {
@@ -1888,11 +1893,57 @@ static void STEAM_CB Steam_CB_ServerFailedToRespond(STEAM_CB_SELF, void* request
 
 static void STEAM_CB Steam_CB_RefreshComplete(STEAM_CB_SELF, void* request, int response) {
     (void)request;
-    st.listRefreshing = qfalse;
-    Com_DPrintf("Steam: the list ended with %i servers (response %i)\n", st.numServers, response);
+    if (self == &st.listResponse) {
+        st.listRefreshing = qfalse;
+        Com_DPrintf("Steam: the list ended with %i servers (response %i)\n", st.numServers, response);
+    }
 }
 
 static void* steamListVTable[3];
+
+static void Steam_InitServerListResponse(steamListResponse_t* response) {
+    steamListVTable[0] = (void*)Steam_CB_ServerResponded;
+    steamListVTable[1] = (void*)Steam_CB_ServerFailedToRespond;
+    steamListVTable[2] = (void*)Steam_CB_RefreshComplete;
+    response->vtable = steamListVTable;
+}
+
+static void Steam_ServerListGameFilter(steamKeyValue_t* filter) {
+    Com_Memset(filter, 0, sizeof(*filter));
+    Q_strncpyz(filter->key, "gamedir", sizeof(filter->key));
+    Q_strncpyz(filter->value, STEAM_MOD_DIR, sizeof(filter->value));
+}
+
+qboolean Steam_RequestDuelServers(void) {
+    steamKeyValue_t filter;
+    steamKeyValue_t* filters[] = {&filter};
+
+    if (!st.clientUp || !st.matchmaking || !st.RequestInternetServerList || !st.GetServerCount ||
+        !st.GetServerDetails || !st.IsRefreshing || !st.ReleaseRequest) {
+        return qfalse;
+    }
+    Steam_ReleaseDuelServers();
+    Steam_InitServerListResponse(&st.duelResponse);
+    Steam_ServerListGameFilter(&filter);
+    st.duelRequest = st.RequestInternetServerList(st.matchmaking, (unsigned int)atoi(STEAM_APP_ID), filters, 1,
+                                                  &st.duelResponse);
+    return (qboolean)(st.duelRequest != NULL);
+}
+
+qboolean Steam_DuelServersRefreshing(void) {
+    return (qboolean)(st.duelRequest && st.IsRefreshing(st.matchmaking, st.duelRequest));
+}
+
+int Steam_DuelServerCount(void) {
+    return st.duelRequest ? st.GetServerCount(st.matchmaking, st.duelRequest) : 0;
+}
+
+void Steam_ReleaseDuelServers(void) {
+    if (st.duelRequest) {
+        st.ReleaseRequest(st.matchmaking, st.duelRequest);
+        st.duelRequest = NULL;
+    }
+}
 
 qboolean Steam_RequestServerList(int source) {
     steamKeyValue_t filter;
@@ -1905,14 +1956,8 @@ qboolean Steam_RequestServerList(int source) {
 
     Steam_ServerListReset();
 
-    steamListVTable[0] = (void*)Steam_CB_ServerResponded;
-    steamListVTable[1] = (void*)Steam_CB_ServerFailedToRespond;
-    steamListVTable[2] = (void*)Steam_CB_RefreshComplete;
-    st.listResponse.vtable = steamListVTable;
-
-    Com_Memset(&filter, 0, sizeof(filter));
-    Q_strncpyz(filter.key, "gamedir", sizeof(filter.key));
-    Q_strncpyz(filter.value, STEAM_MOD_DIR, sizeof(filter.value));
+    Steam_InitServerListResponse(&st.listResponse);
+    Steam_ServerListGameFilter(&filter);
     filters[0] = &filter;
 
     st.listRefreshing = qtrue;
@@ -2228,6 +2273,21 @@ qboolean Steam_ServerListGet(int index, unsigned int* ip, unsigned short* port, 
     *port = s->port;
     *ping = s->ping;
     Steam_ServerInfoString(s, info, infoSize);
+    return qtrue;
+}
+
+qboolean Steam_DuelServerGet(int index, unsigned int* ip, unsigned short* port, int* ping, char* info, int infoSize) {
+    steamServerItem_t* item = st.GetServerDetails(st.matchmaking, st.duelRequest, index);
+    steamServer_t server;
+
+    if (!item || !item->hadResponse) {
+        return qfalse;
+    }
+    Steam_CopyServer(&server, item);
+    *ip = server.ip;
+    *port = server.port;
+    *ping = server.ping;
+    Steam_ServerInfoString(&server, info, infoSize);
     return qtrue;
 }
 
