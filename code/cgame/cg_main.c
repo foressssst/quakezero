@@ -45,6 +45,7 @@ Q_EXPORT intptr_t vmMain(int command, intptr_t arg0, intptr_t arg1, intptr_t arg
     switch (command) {
         case CG_INIT:
             CG_Init(arg0, arg1, arg2);
+            cg.resumeSpectating = arg3;
             return 0;
         case CG_REGISTER_CVARS:
             CG_RegisterCvars();
@@ -57,7 +58,9 @@ Q_EXPORT intptr_t vmMain(int command, intptr_t arg0, intptr_t arg1, intptr_t arg
         case CG_DRAW_ACTIVE_FRAME:
             cg.timeFraction = (arg3 > 0 && arg3 < 1000) ? (float)arg3 / 1000.0f : 0.0f;
             CG_DrawActiveFrame(arg0, arg1, arg2);
-            return 0;
+            // While following, the snapshot contains the other player's team.
+            return !cg.demoPlayback && cg.snap && cg.joinMenuCloseTime &&
+                   cgs.clientinfo[cg.clientNum].team == TEAM_SPECTATOR;
         case CG_CROSSHAIR_PLAYER:
             return CG_CrosshairPlayer();
         case CG_LAST_ATTACKER:
@@ -500,6 +503,7 @@ vmCvar_t cg_followKiller;
 vmCvar_t cg_followPowerup;
 vmCvar_t cg_specDuelHealthArmor;
 vmCvar_t cg_specDuelHealthColor;
+vmCvar_t cg_keepSpec;
 vmCvar_t cg_specFov;
 vmCvar_t cg_specCrosshair;
 vmCvar_t cg_specItemTimers;
@@ -971,6 +975,7 @@ static cvarTable_t cvarTable[] = {
     {&cg_followPowerup, "cg_followPowerup", "0", CVAR_VM_CREATED, "0", "2"},
     {&cg_specDuelHealthArmor, "cg_specDuelHealthArmor", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "3"},
     {&cg_specDuelHealthColor, "cg_specDuelHealthColor", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_keepSpec, "cg_keepSpec", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_specFov, "cg_specFov", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "2"},
     {&cg_specCrosshair, "cg_specCrosshair", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_specItemTimers, "cg_specItemTimers", "7", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "15"},

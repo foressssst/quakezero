@@ -43,6 +43,7 @@ static const cvarHelp_t cvarHelp[] = {
     {"cg_zoomScaling", "zooms in and out gradually instead of at once"},
     {"cg_zoomSensitivity", "mouse sensitivity factor while zoomed"},
     {"cg_zoomOutOnDeath", "zooms back out when you die or freeze"},
+    {"cg_keepSpec", "1 skips the join menu when you continue spectating after a map change on the same server"},
     {"cg_specFov", "0 = own FOV, 1 = followed player's FOV, 2 = own FOV with the followed player's zoom"},
     {"cg_specCrosshair", "1 shows the crosshair of the player you follow or the demo you watch, when the server shares it; 0 keeps yours"},
     {"cg_weaponAvailability", "weapons the map hands out plus the ones you carry, as bits; the accuracy panels list only these (set by the game)"},

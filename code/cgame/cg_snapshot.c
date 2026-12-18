@@ -131,6 +131,11 @@ void CG_SetInitialSnapshot(snapshot_t* snap) {
 
     CG_ExecuteNewServerCommands(snap->serverCommandSequence);
 
+    if (cg_keepSpec.integer && cg.resumeSpectating && !cg.demoPlayback &&
+        cgs.clientinfo[cg.clientNum].team == TEAM_SPECTATOR) {
+        CG_CloseMenus();
+    }
+
     CG_Respawn();
 
     for (i = 0; i < cg.snap->numEntities; i++) {

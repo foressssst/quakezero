@@ -130,6 +130,7 @@ typedef struct {
     connstate_t state;
 
     int clientNum;
+    qboolean wasSpectating;
     int lastPacketSentTime;
     int lastPacketTime;
 
