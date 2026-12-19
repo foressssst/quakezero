@@ -672,8 +672,16 @@ void Console_Key(int key) {
     }
 
     if (key == K_TAB) {
-        Field_AutoComplete(&g_consoleField);
+        if (!Con_CompleteSuggestion(keys[K_SHIFT].down, qtrue)) {
+            Field_AutoComplete(&g_consoleField);
+        }
         return;
+    }
+
+    if (key == K_UPARROW || key == K_KP_UPARROW || key == K_DOWNARROW || key == K_KP_DOWNARROW) {
+        if (Con_CompleteSuggestion(key == K_UPARROW || key == K_KP_UPARROW, qfalse)) {
+            return;
+        }
     }
 
     if ((key == K_MWHEELUP && keys[K_SHIFT].down && Con_GetStyle() == 0) || (key == K_UPARROW) || (key == K_KP_UPARROW) ||
@@ -682,6 +690,8 @@ void Console_Key(int key) {
             historyLine--;
         }
         g_consoleField = historyEditLines[historyLine % COMMAND_HISTORY];
+        // A recalled command must not take the next arrow away from history.
+        Con_DismissSuggestions();
         return;
     }
 
@@ -695,6 +705,7 @@ void Console_Key(int key) {
             return;
         }
         g_consoleField = historyEditLines[historyLine % COMMAND_HISTORY];
+        Con_DismissSuggestions();
         return;
     }
 
@@ -1211,6 +1222,9 @@ void CL_KeyDownEvent(int key, unsigned time) {
     }
 
     if ((Key_GetCatcher() & KEYCATCH_CONSOLE) && Con_LinkPromptKey(key)) {
+        return;
+    }
+    if (key == K_ESCAPE && Con_DismissSuggestions()) {
         return;
     }
 

@@ -156,6 +156,7 @@ cvar_t* con_timestamps;
 
 cvar_t* con_style;
 cvar_t* con_drawHelp;
+static cvar_t* con_suggestions;
 cvar_t* con_history;
 
 cvar_t* cl_extendedColors;
@@ -1212,6 +1213,8 @@ void Con_Init(void) {
     Cvar_CheckRange(con_style, 0, 1, qtrue);
 
     con_drawHelp = Cvar_Get("con_drawHelp", "1", CVAR_ARCHIVE);
+    con_suggestions = Cvar_Get("con_suggestions", "1", CVAR_ARCHIVE);
+    Cvar_SetHelp("con_suggestions", "show command and variable matches after two characters (Tab / Shift+Tab to cycle)");
     Cvar_CheckRange(con_drawHelp, 0, DRAWHELP_MAX, qtrue);
 
     con_history = Cvar_Get("con_history", "1", CVAR_ARCHIVE);
@@ -1829,15 +1832,37 @@ static void QDECL Con_HelpPrintf(const char* fmt, ...) {
     }
 }
 
-static void Con_DrawHelp(const conMetrics_t* m) {
+#define CON_PANEL_BORDER 2
+
+static float Con_PanelTextX(const conMetrics_t* m) {
+    return m->cellW + 2 * m->adv;
+}
+
+static float Con_DrawPanel(const conMetrics_t* m, int top, int cols, int rows) {
     const float* const bg = con_colors[CC_BG].color;
     const float* const border = con_colors[CC_BORDER].color;
+    const int x = (int)(Con_PanelTextX(m) - m->adv);
+    const int y = top + (int)m->cellH;
+    const int w = (int)((cols + 2) * m->adv);
+    const int h = (int)((rows + 1) * m->cellH);
+    int i;
+
+    for (i = 0; i < (int)m->cellH; i++) {
+        Con_FillRectPx(x, top + i, i + 1, 1, bg);
+    }
+    Con_FillRectPx(x, y, w, h, bg);
+    for (i = 0; i < CON_PANEL_BORDER; i++) {
+        Con_FillRectPx(x + i + 1, y + h + i, w - i - 1, 1, border);
+        Con_FillRectPx(x + w + i, y + i + 1, 1, h + CON_PANEL_BORDER - i - 1, border);
+    }
+    return top + 1.5f * m->cellH;
+}
+
+static void Con_DrawHelp(const conMetrics_t* m) {
     char name[MAX_TOKEN_CHARS];
     const char* arg;
     printHelpResult_t result;
     qboolean printAlways, printModules, printAttribs;
-    float x, y, w, h, yh;
-    int i;
 
     if (!con_drawHelp || !(con_drawHelp->integer & DRAWHELP_ENABLE_BIT)) {
         return;
@@ -1872,29 +1897,15 @@ static void Con_DrawHelp(const conMetrics_t* m) {
     con.helpY = 0;
     con.helpWidth = 0;
     con.helpLines = 0;
-    con.helpXAdjust = m->cellW + 2 * m->adv;
+    con.helpXAdjust = Con_PanelTextX(m);
     result = Com_PrintHelp(name, Con_HelpPrintf, qfalse, printModules, printAttribs);
     if (result == PHR_NOTFOUND || (result == PHR_NOHELP && !printAlways)) {
         return;
     }
 
-    x = (int)(con.helpXAdjust - m->adv);
-    y = (int)(cls.glconfig.vidHeight * con.displayFrac);
-    w = (int)((con.helpWidth + 2) * m->adv);
-    h = (int)((con.helpLines + 1) * m->cellH);
     con.helpDraw = qtrue;
     con.helpX = 0;
-    con.helpY = y + 1.5f * m->cellH;
-    yh = (int)(con.helpY - m->cellH / 2.0f);
-
-    for (i = 0; i < (int)m->cellH; i++) {
-        Con_FillRectPx(x, y + i, i + 1, 1, bg);
-    }
-    Con_FillRectPx(x, yh, w, h, bg);
-    Con_FillRectPx(x + 1, yh + h + 0, w - 1, 1, border);
-    Con_FillRectPx(x + 2, yh + h + 1, w - 2, 1, border);
-    Con_FillRectPx(x + w + 0, yh + 1, 1, h + 1, border);
-    Con_FillRectPx(x + w + 1, yh + 2, 1, h + 0, border);
+    con.helpY = Con_DrawPanel(m, (int)(cls.glconfig.vidHeight * con.displayFrac), con.helpWidth, con.helpLines);
 
     Com_PrintHelp(name, Con_HelpPrintf, qfalse, printModules, printAttribs);
 }
@@ -1962,7 +1973,7 @@ static void Con_DrawRowCNQ3(const conMetrics_t* m, float x0, float y, int row, q
     conRowAlpha = 1.0f;
 }
 
-static void Con_DrawSolidConsoleCNQ3(float frac) {
+static void Con_DrawSolidConsoleCNQ3(float frac, qboolean drawHelp) {
     conMetrics_t m;
     int i, k, x, row, rows, lines, len;
     int markStartX, markStartY, markEndX, markEndY;
@@ -2050,12 +2061,14 @@ static void Con_DrawSolidConsoleCNQ3(float frac) {
     }
 
     Con_DrawInputCNQ3(&m);
-    Con_DrawHelp(&m);
+    if (drawHelp) {
+        Con_DrawHelp(&m);
+    }
 
     re.SetColor(NULL);
 }
 
-void Con_DrawSolidConsole(float frac) {
+static void Con_DrawSolidConsole(float frac, qboolean drawHelp) {
     const float s = Con_Scale();
     char line[CON_LINEBUFFER];
     conMetrics_t m = {0};
@@ -2066,7 +2079,7 @@ void Con_DrawSolidConsole(float frac) {
     float bottom;
 
     if (Con_GetStyle() == 1) {
-        Con_DrawSolidConsoleCNQ3(frac);
+        Con_DrawSolidConsoleCNQ3(frac, drawHelp);
         return;
     }
 
@@ -2198,6 +2211,218 @@ void Con_DrawSolidConsole(float frac) {
     re.SetColor(NULL);
 }
 
+// Keep copies because module commands can disappear between frames.
+typedef struct {
+    const char* name;
+    int rank;
+    int offset;
+} conMatch_t;
+
+static struct {
+    char input[MAX_EDIT_LINE], query[MAX_EDIT_LINE];
+    char names[128 * 1024];
+    conMatch_t matches[8192];
+    int used, count, selected;
+    qboolean dismissed;
+} suggestions;
+
+static void Con_AddSuggestion(const char* name) {
+    const char* hit = Q_stristr(name, suggestions.query);
+    int size;
+    conMatch_t* match;
+
+    if (!hit || suggestions.count >= ARRAY_LEN(suggestions.matches)) {
+        return;
+    }
+    size = (int)strlen(name) + 1;
+    // Reserve room for a command prefix.
+    if (size >= MAX_EDIT_LINE || suggestions.used + size > sizeof(suggestions.names)) {
+        return;
+    }
+    match = &suggestions.matches[suggestions.count++];
+    match->name = memcpy(suggestions.names + suggestions.used, name, size);
+    suggestions.used += size;
+    match->offset = (int)(hit - name);
+    if (hit == name) {
+        match->rank = strlen(name) == strlen(suggestions.query) ? 0 : 1;
+    } else {
+        match->rank = (hit[-1] == '_' || (Q_islower(hit[-1]) && Q_isupper(*hit))) ? 2 : 3;
+    }
+}
+
+static int Con_CompareSuggestions(const void* a, const void* b) {
+    const conMatch_t *left = a, *right = b;
+    return left->rank != right->rank ? left->rank - right->rank : Q_stricmp(left->name, right->name);
+}
+
+static qboolean Con_UpdateSuggestions(void) {
+    const char* input = g_consoleField.buffer;
+    const char* query = input;
+
+    if (!con_suggestions || !con_suggestions->integer ||
+        (!(Key_GetCatcher() & KEYCATCH_CONSOLE) && clc.state != CA_DISCONNECTED) ||
+        (Key_GetCatcher() & (KEYCATCH_UI | KEYCATCH_CGAME) && !(Key_GetCatcher() & KEYCATCH_CONSOLE)) ||
+        g_consoleField.cursor != (int)strlen(input)) {
+        suggestions.input[0] = 0;
+        return qfalse;
+    }
+    // Keep cycling the original matches until the selected name is edited.
+    if (suggestions.selected >= 0 && input[0] && !strcmp(input, suggestions.input)) {
+        return suggestions.count > 1 && !suggestions.dismissed;
+    }
+    if (*query == '/' || *query == '\\') {
+        query++;
+    }
+    if (!query[0] || !query[1] || strpbrk(query, " \t\n\r;\"")) {
+        suggestions.input[0] = 0;
+        return qfalse;
+    }
+    if (strcmp(input, suggestions.input)) {
+        Q_strncpyz(suggestions.input, input, sizeof(suggestions.input));
+        Q_strncpyz(suggestions.query, query, sizeof(suggestions.query));
+        suggestions.used = suggestions.count = 0;
+        suggestions.selected = -1;
+        suggestions.dismissed = qfalse;
+        Cmd_CommandCompletion(Con_AddSuggestion);
+        Cvar_CommandCompletion(Con_AddSuggestion);
+        qsort(suggestions.matches, suggestions.count, sizeof(conMatch_t), Con_CompareSuggestions);
+    }
+    return suggestions.count && !suggestions.dismissed;
+}
+
+qboolean Con_DismissSuggestions(void) {
+    if (!Con_UpdateSuggestions()) {
+        return qfalse;
+    }
+    suggestions.dismissed = qtrue;
+    return qtrue;
+}
+
+qboolean Con_CompleteSuggestion(qboolean reverse, qboolean tab) {
+    field_t* field = &g_consoleField;
+    const char* prefix;
+    int index;
+
+    if (!Con_UpdateSuggestions()) {
+        return qfalse;
+    }
+    Field_ResetCompletionCycle();
+    index = suggestions.selected;
+    if (index < 0) {
+        index = reverse ? suggestions.count - 1 : 0;
+    } else {
+        index = (index + (reverse ? -1 : 1) + suggestions.count) % suggestions.count;
+    }
+    suggestions.selected = index;
+    prefix = field->buffer[0] == '/' ? "/" : (field->buffer[0] == '\\' || cl_allowConsoleChat->integer ? "\\" : "");
+    Com_sprintf(field->buffer, sizeof(field->buffer), "%s%s", prefix, suggestions.matches[index].name);
+    field->cursor = (int)strlen(field->buffer);
+    if (tab && suggestions.count == 1 && field->cursor < MAX_EDIT_LINE - 1) {
+        field->buffer[field->cursor++] = ' ';
+        field->buffer[field->cursor] = '\0';
+    }
+    Q_strncpyz(suggestions.input, field->buffer, sizeof(suggestions.input));
+    return qtrue;
+}
+
+static void Con_SuggestionText(const conMetrics_t* m, float x, float y, const char* text, int limit, int color) {
+    char line[MAX_EDIT_LINE];
+
+    if (!text || limit <= 0) {
+        return;
+    }
+    Q_strncpyz(line, text, sizeof(line));
+    line[strcspn(line, "\r\n")] = 0;
+    Q_CleanStr(line);
+    if (limit < sizeof(line)) {
+        line[limit] = 0;
+    }
+    if (con_colors[CC_SHADOW].color[3] > 0.0f) {
+        re.SetColor(con_colors[CC_SHADOW].color);
+        re.Font_DrawString((int)x + 1, (int)y + 1, line, CON_FONT_MONO, m->fontSize, -1, NULL, CON_TEXT_LITERAL);
+    }
+    re.SetColor(con_colors[color].color);
+    re.Font_DrawString((int)x, (int)y, line, CON_FONT_MONO, m->fontSize, -1, NULL, CON_TEXT_LITERAL);
+}
+
+static void Con_DrawSuggestions(const conMetrics_t* m, int rows) {
+    int i, start = suggestions.selected >= rows ? suggestions.selected - rows + 1 : 0;
+    int cols = (int)((cls.glconfig.vidWidth - m->cellW - CON_PANEL_BORDER) / m->adv) - 3;
+    int names = 24;
+    float x = Con_PanelTextX(m), y;
+    char counter[32];
+
+    if (cols < 12) {
+        return;
+    }
+    if (cols > 96) {
+        cols = 96;
+    }
+    for (i = 0; i < rows; i++) {
+        int len = (int)strlen(suggestions.matches[start + i].name);
+        if (len > names) {
+            names = len;
+        }
+    }
+    y = Con_DrawPanel(m, con.vislines, cols, rows);
+    for (i = 0; i < rows; i++, y += m->cellH) {
+        const conMatch_t* match = &suggestions.matches[start + i];
+        const cvar_t* var = Cvar_Find(match->name);
+        const char *help, *cmd;
+        qboolean module;
+        float baseline = y + m->asc;
+        int available = cols - (i == 0 ? 10 : 0);
+        int hit = (int)strlen(suggestions.query);
+
+        if (start + i == suggestions.selected) {
+            Con_FillRectPx(x - m->adv, y, (cols + 2) * m->adv, m->cellH, con_colors[CC_HL].color);
+        }
+        if (!i) {
+            Com_sprintf(counter, sizeof(counter), "%d/%d", suggestions.selected < 0 ? 1 : suggestions.selected + 1, suggestions.count);
+            Con_SuggestionText(m, x + (cols - strlen(counter)) * m->adv, baseline, counter, 10, CC_HELP);
+        }
+        Con_SuggestionText(m, x, baseline, match->name, available, var ? CC_CVAR : CC_CMD);
+        if (hit > available - match->offset) {
+            hit = available - match->offset;
+        }
+        Con_SuggestionText(m, x + match->offset * m->adv, baseline, match->name + match->offset, hit, CC_TEXT);
+        if (var) {
+            help = var->description;
+            Con_SuggestionText(m, x + (names + 2) * m->adv, baseline, var->string,
+                               available > names + 16 ? 14 : available - names - 2, CC_VALUE);
+        } else {
+            Cmd_GetHelp(match->name, &cmd, &help, &module);
+        }
+        Con_SuggestionText(m, x + (names + 18) * m->adv, baseline, help, available - names - 18, CC_HELP);
+    }
+    re.SetColor(NULL);
+}
+
+static void Con_DrawWithSuggestions(float frac) {
+    conMetrics_t m;
+    int rows = 0;
+    if (Con_UpdateSuggestions()) {
+        Con_GetMetrics(&m);
+        rows = (int)(cls.glconfig.vidHeight / m.cellH) - 4;
+        if (rows > 8) {
+            rows = 8;
+        }
+        if (rows > suggestions.count) {
+            rows = suggestions.count;
+        }
+        if (rows > 0) {
+            float height = (rows + 2) * m.cellH + CON_PANEL_BORDER;
+            if (frac * cls.glconfig.vidHeight + height > cls.glconfig.vidHeight) {
+                frac = 1.0f - height / cls.glconfig.vidHeight;
+            }
+        }
+    }
+    Con_DrawSolidConsole(frac, rows <= 0);
+    if (rows > 0) {
+        Con_DrawSuggestions(&m, rows);
+    }
+}
+
 void Con_DrawConsole(void) {
     Con_CheckResize();
 
@@ -2206,14 +2431,14 @@ void Con_DrawConsole(void) {
 
     if (clc.state == CA_DISCONNECTED) {
         if (!(Key_GetCatcher() & (KEYCATCH_UI | KEYCATCH_CGAME))) {
-            Con_DrawSolidConsole(1.0);
+            Con_DrawWithSuggestions(1.0);
             Con_DrawLinkPrompt();
             return;
         }
     }
 
     if (con.displayFrac) {
-        Con_DrawSolidConsole(con.displayFrac);
+        Con_DrawWithSuggestions(con.displayFrac);
         Con_DrawLinkPrompt();
     } else {
         if (clc.state == CA_ACTIVE) {

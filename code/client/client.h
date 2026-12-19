@@ -486,6 +486,8 @@ void Con_Top(void);
 void Con_Bottom(void);
 void Con_Close(void);
 int Con_GetStyle(void);
+qboolean Con_CompleteSuggestion(qboolean reverse, qboolean tab);
+qboolean Con_DismissSuggestions(void);
 qboolean Con_HandleMarkMode(qboolean ctrlDown, qboolean shiftDown, int key);
 qboolean Con_IsInMarkMode(void);
 qboolean Con_SwallowCharEvent(int ch);
