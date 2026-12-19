@@ -2294,6 +2294,23 @@ static float CG_CrosshairDynamicGap(void) {
 	return gap;
 }
 
+static float CG_CrosshairDistanceScale(void) {
+	trace_t trace;
+	vec3_t end;
+	float distance;
+
+	if (!cg_crosshairAutoScale.integer) {
+		return 1.0f;
+	}
+
+	// Measure the surface behind players so crossing a target keeps the size stable.
+	VectorMA(cg.refdef.vieworg, 131072, cg.refdef.viewaxis[0], end);
+	CG_Trace(&trace, cg.refdef.vieworg, vec3_origin, vec3_origin, end,
+			 cg.snap->ps.clientNum, CONTENTS_SOLID);
+	distance = Distance(cg.snap->ps.origin, trace.endpos);
+	return 1.0f - 0.4f * Com_Clamp(0.0f, 1.0f, (distance - 200.0f) / 2000.0f);
+}
+
 static void CG_DrawCustomCrosshair(void) {
 	float v[CHV_COUNT];
 	float alpha[CH_NUM_PASSES];
@@ -2343,7 +2360,7 @@ static void CG_DrawCustomCrosshair(void) {
 	cy = cg.refdef.y + cg.refdef.height * 0.5f + cg_crosshairY.integer * offsetScale;
 	cx = (float)floor(cx) + 0.5f;
 	cy = (float)floor(cy) + 0.5f;
-	CH_BuildPixels(&style, unitScale, cx, cy, &cg_crosshairGeometry);
+	CH_BuildPixels(&style, unitScale * CG_CrosshairDistanceScale(), cx, cy, &cg_crosshairGeometry);
 
 	alpha[CH_PASS_OUTLINE] = style.outlineAlpha;
 	alpha[CH_PASS_INNER] = style.alpha;
@@ -2423,6 +2440,7 @@ static void CG_DrawCrosshair(void) {
 	scale = cgs.glconfig.vidWidth / 640.0f;
 	x = cg_crosshairX.integer * scale;
 	y = cg_crosshairY.integer * scale;
+	scale *= CG_CrosshairDistanceScale();
 	w *= scale;
 	h *= scale;
 
@@ -2478,7 +2496,7 @@ static void CG_DrawCrosshair3D(void) {
 		return;
 	}
 
-	w = xhCur.size;
+	w = xhCur.size * CG_CrosshairDistanceScale();
 
 	f = cg.time - cg.itemPickupBlendTime;
 	if (f > 0 && f < ITEM_BLOB_TIME) {

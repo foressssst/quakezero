@@ -287,6 +287,7 @@ vmCvar_t cg_crosshairColor;
 vmCvar_t cg_crosshairHitColor;
 vmCvar_t cg_crosshairHitStyle;
 vmCvar_t cg_crosshairHitTime;
+vmCvar_t cg_crosshairAutoScale;
 vmCvar_t cg_crosshairPulse;
 vmCvar_t cg_crosshairStyle;
 vmCvar_t cg_crosshairShape;
@@ -755,6 +756,7 @@ static cvarTable_t cvarTable[] = {
     {&cg_crosshairHitColor, "cg_crosshairHitColor", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "1", "26"},
     {&cg_crosshairHitStyle, "cg_crosshairHitStyle", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "8"},
     {&cg_crosshairHitTime, "cg_crosshairHitTime", "200.0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0.0", "1000.0"},
+    {&cg_crosshairAutoScale, "cg_crosshairAutoScale", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_crosshairPulse, "cg_crosshairPulse", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_crosshairStyle, "cg_crosshairStyle", "0", CVAR_CG_CROSSHAIR_FLAGS, "0", "1"},
     {&cg_crosshairShape, "cg_crosshairShape", "1", CVAR_CG_CROSSHAIR_FLAGS, "0", "10"},

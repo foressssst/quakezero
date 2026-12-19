@@ -117,6 +117,7 @@ static const cvarHelp_t cvarHelp[] = {
                              "red, yellow or white"},
     {"cg_healthLow", "red at or below this much lethal damage, with " HC("cg_healthColorLevels")},
     {"cg_healthMid", "white at or above this much lethal damage, with " HC("cg_healthColorLevels") "; yellow in between"},
+    {"cg_crosshairAutoScale", "shrink the crosshair from 100% to 60% between 200 and 2200 units from the aimed surface"},
     {"cg_crosshairPulse", "the crosshair pulses when you pick up an item"},
     {"cg_crosshairHitStyle", "what the crosshair does for " HC("cg_crosshairHitTime") " milliseconds after you hit someone\n"
                              HV("0") "Nothing\n"

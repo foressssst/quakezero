@@ -5886,6 +5886,7 @@ static void UI_RegisterCrosshairCvars(void) {
         {"cg_healthColorLevels", "0"},
         {"cg_healthLow", "80"},
         {"cg_healthMid", "200"},
+        {"cg_crosshairAutoScale", "0"},
         {"cg_crosshairPulse", "1"},
         {"cg_crosshairHitStyle", "1"},
         {"cg_crosshairHitColor", "1"},

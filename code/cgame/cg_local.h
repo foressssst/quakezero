@@ -1557,6 +1557,7 @@ extern vmCvar_t cg_healthLow;
 extern vmCvar_t cg_healthMid;
 extern vmCvar_t cg_crosshairColor;
 extern vmCvar_t cg_crosshairBrightness;
+extern vmCvar_t cg_crosshairAutoScale;
 extern vmCvar_t cg_crosshairPulse;
 extern vmCvar_t cg_crosshairHitStyle;
 extern vmCvar_t cg_crosshairHitColor;
