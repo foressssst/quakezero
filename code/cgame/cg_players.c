@@ -441,6 +441,10 @@ static void CG_LoadClientInfo(int clientNum, clientInfo_t* ci) {
 
     ci->deferred = qfalse;
 
+    if (modelloaded) {
+        CG_RagdollPrecacheClientModel(ci);
+    }
+
     for (i = 0; i < MAX_GENTITIES; i++) {
         if (cg_entities[i].currentState.clientNum == clientNum && cg_entities[i].currentState.eType == ET_PLAYER) {
             CG_ResetPlayerEntity(&cg_entities[i]);
@@ -1817,7 +1821,7 @@ static void CG_PlayerSprites(centity_t* cent) {
 }
 
 #define SHADOW_DISTANCE 128
-static qboolean CG_PlayerShadow(centity_t* cent, float* shadowPlane) {
+qboolean CG_PlayerShadowAt(centity_t* cent, const vec3_t traceOrigin, float* shadowPlane) {
     vec3_t end, mins = {-15, -15, 0}, maxs = {15, 15, 2};
     trace_t trace;
     float alpha;
@@ -1828,14 +1832,14 @@ static qboolean CG_PlayerShadow(centity_t* cent, float* shadowPlane) {
         return qfalse;
     }
 
-    if (cent->currentState.powerups & (1 << PW_INVIS)) {
+    if (cent && (cent->currentState.powerups & (1 << PW_INVIS))) {
         return qfalse;
     }
 
-    VectorCopy(cent->lerpOrigin, end);
+    VectorCopy(traceOrigin, end);
     end[2] -= SHADOW_DISTANCE;
 
-    trap_CM_BoxTrace(&trace, cent->lerpOrigin, end, mins, maxs, 0, MASK_PLAYERSOLID);
+    trap_CM_BoxTrace(&trace, traceOrigin, end, mins, maxs, 0, MASK_PLAYERSOLID);
 
     if (trace.fraction == 1.0 || trace.startsolid || trace.allsolid) {
         return qfalse;
@@ -1850,9 +1854,13 @@ static qboolean CG_PlayerShadow(centity_t* cent, float* shadowPlane) {
     alpha = 1.0 - trace.fraction;
 
     CG_ImpactMark(cgs.media.shadowMarkShader, trace.endpos, trace.plane.normal,
-                  cent->pe.legs.yawAngle, alpha, alpha, alpha, 1, qfalse, 24, qtrue);
+                  cent ? cent->pe.legs.yawAngle : 0.0f, alpha, alpha, alpha, 1, qfalse, 24, qtrue);
 
     return qtrue;
+}
+
+static qboolean CG_PlayerShadow(centity_t* cent, float* shadowPlane) {
+    return CG_PlayerShadowAt(cent, cent->lerpOrigin, shadowPlane);
 }
 
 static void CG_PlayerSplash(centity_t* cent) {
@@ -2048,7 +2056,7 @@ static void Color_UnpackScale(refEntity_t* ent, int packed, int scale) {
     ent->shaderRGBA[3] = packed & 0xff;
 }
 
-static qboolean CG_PlayerTeamSkins(centity_t* cent, refEntity_t* legs, refEntity_t* torso, refEntity_t* head) {
+qboolean CG_PlayerTeamSkins(centity_t* cent, refEntity_t* legs, refEntity_t* torso, refEntity_t* head) {
     int viewerTeam;
     int playerTeam;
     qboolean useEnemy;
@@ -2082,12 +2090,30 @@ static qboolean CG_PlayerTeamSkins(centity_t* cent, refEntity_t* legs, refEntity
         scale = 2;
     }
 
-    if (cg_deadBodyDarken.integer && ((cent->currentState.eFlags & EF_DEAD) ||
-                                      (cent->currentState.powerups & (1 << PW_FREEZE)))) {
-        Color_UnpackScale(legs, cg_deadBodyColor.integer, scale);
-        Color_UnpackScale(torso, cg_deadBodyColor.integer, scale);
-        Color_UnpackScale(head, cg_deadBodyColor.integer, scale);
-        return useEnemy;
+    {
+        int darken = cg_deadBodyDarken.integer;
+        qboolean dark = qfalse;
+
+        if (darken > 0) {
+            if (cent->currentState.powerups & (1 << PW_FREEZE)) {
+                dark = qtrue; /* preserve legacy freeze tint whenever enabled */
+            } else if (cent->currentState.eFlags & EF_DEAD) {
+                if (darken == 1) {
+                    dark = qtrue; /* legacy immediate darkening */
+                } else {
+                    if (!cent->deathTime) {
+                        cent->deathTime = cg.time;
+                    }
+                    dark = (cg.time - cent->deathTime) >= darken;
+                }
+            }
+        }
+        if (dark) {
+            Color_UnpackScale(legs, cg_deadBodyColor.integer, scale);
+            Color_UnpackScale(torso, cg_deadBodyColor.integer, scale);
+            Color_UnpackScale(head, cg_deadBodyColor.integer, scale);
+            return useEnemy;
+        }
     }
 
     if (useEnemy) {
@@ -2475,6 +2501,20 @@ void CG_Player(centity_t* cent) {
                 return;
             }
         }
+    }
+
+    if (CG_RagdollPrepareEntity(cent)) {
+        vec3_t ragShadowOrigin;
+        shadow = qfalse;
+        if (CG_RagdollGetShadowOrigin(cent, ragShadowOrigin)) {
+            shadow = CG_PlayerShadowAt(cent, ragShadowOrigin, &shadowPlane);
+        }
+        if (cg_shadows.integer == 3 && shadow) {
+            renderfx |= RF_SHADOW_PLANE;
+        }
+        renderfx |= RF_LIGHTING_ORIGIN;
+        CG_RagdollDrawEntity(cent, renderfx, shadowPlane);
+        return;
     }
 
     memset(&legs, 0, sizeof(legs));

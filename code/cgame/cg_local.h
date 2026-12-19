@@ -149,6 +149,7 @@ typedef struct centity_s {
 
     int snapShotTime;
     int stuckAxes;
+    int deathTime; /* server/client timeline ms when entity became dead */
 
     playerEntity_t pe;
 
@@ -1406,6 +1407,7 @@ typedef struct {
     int timelimit_overtime;
     int itemHeight;
     int gravity;
+    int corpseLifetime;
     int weaponRespawn;
     int itemTimers;
     int quadDamageFactor;
@@ -1755,6 +1757,12 @@ extern vmCvar_t cg_loadout;
 extern vmCvar_t cg_weaponPrimaryQueued;
 extern vmCvar_t cg_preferredStartingWeapons;
 extern vmCvar_t cg_scalePlayerModelsToBB;
+extern vmCvar_t cg_ragdoll;
+extern vmCvar_t cg_ragdollMax;
+extern vmCvar_t cg_ragdollMaxGibs;
+extern vmCvar_t cg_ragdollGibLifetime;
+extern vmCvar_t cg_ragdollGibs;
+extern vmCvar_t cg_ragdollWeaponEffects;
 extern vmCvar_t cg_screenDamageAlpha;
 extern vmCvar_t cg_screenDamageAlpha_Team;
 extern vmCvar_t cg_screenDamage_Self;
@@ -1954,6 +1962,28 @@ void CG_PlayFightSound(void);
 void CG_PlayCountdownSound(int count);
 
 void CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoPlayback);
+
+void CG_RagdollReset(void);
+void CG_RagdollShutdown(void);
+void CG_RagdollFrame(void);
+void CG_RagdollPostEntities(void);
+void CG_RagdollSetEventTime(int serverTimeMs);
+void CG_RagdollOnSnapshot(snapshot_t* snap);
+void CG_RagdollOnDeath(centity_t* cent);
+void CG_RagdollOnObituary(entityState_t* es);
+void CG_RagdollOnWeaponEvent(entityState_t* es, const vec3_t position, int event);
+qboolean CG_RagdollOnGibEvent(centity_t* cent, entityState_t* es);
+qboolean CG_RagdollPrepareEntity(centity_t* cent);
+qboolean CG_RagdollGetShadowOrigin(centity_t* cent, vec3_t out);
+void CG_RagdollDrawEntity(centity_t* cent, int renderfx, float shadowPlane);
+void CG_RagdollExplode(const vec3_t origin);
+void CG_RagdollExplode_f(void);
+void CG_RagdollOnGauntletFire(centity_t* cent, entityState_t* es);
+void CG_RagdollOnWeaponFire(centity_t* cent, entityState_t* es);
+void CG_RagdollRegisterHelp(void);
+void CG_RagdollDebugDump(const char* reason);
+void CG_RagdollPrecacheClientModel(const clientInfo_t* ci);
+void CG_RagdollDump_f(void);
 void CG_CloseMenus(void);
 void CG_HideJoinMenu(void);
 void CG_UpdateJoinMenu(void);
@@ -2158,6 +2188,8 @@ void CG_ImpactMark(qhandle_t markShader,
 void CG_InitLocalEntities(void);
 localEntity_t* CG_AllocLocalEntity(void);
 void CG_AddLocalEntities(void);
+void CG_ReactLocalGibFragments(const vec3_t a, const vec3_t b, qboolean line, const vec3_t dir,
+                               float radius, float speed, qboolean radial);
 
 localEntity_t* CG_SmokePuff(const vec3_t p,
                             const vec3_t vel,
@@ -2210,6 +2242,10 @@ void CG_BloodSplat(vec3_t origin);
 void CG_PlayBloodSound(vec3_t origin);
 
 void CG_GibPlayer(vec3_t playerOrigin, vec3_t dir);
+void CG_GibPlayerSparks(vec3_t playerOrigin, vec3_t dir);
+void CG_GibPlayerGibs(vec3_t playerOrigin, vec3_t dir);
+qboolean CG_PlayerTeamSkins(centity_t* cent, refEntity_t* legs, refEntity_t* torso, refEntity_t* head);
+qboolean CG_PlayerShadowAt(centity_t* cent, const vec3_t traceOrigin, float* shadowPlane);
 qhandle_t CG_ElectroGibSparkShader(vec4_t color);
 void CG_BigExplode(vec3_t playerOrigin);
 
@@ -2291,6 +2327,8 @@ void trap_Cvar_RegisterRange(vmCvar_t* vmCvar, const char* varName, const char* 
                              const char* minValue, const char* maxValue, int flags);
 void trap_Cvar_Update(vmCvar_t* vmCvar);
 int trap_Cvar_Generation(void);
+void trap_Cvar_SetHelp(const char* var_name, const char* help);
+void trap_Cmd_SetHelp(const char* cmd_name, const char* help);
 void trap_Cvar_Set(const char* var_name, const char* value);
 void trap_Cvar_VariableStringBuffer(const char* var_name, char* buffer, int bufsize);
 float trap_Cvar_VariableValue(const char* var_name);
@@ -2353,6 +2391,8 @@ qhandle_t trap_R_RegisterShaderNoMip(const char* name);
 
 void trap_R_ClearScene(void);
 void trap_R_AddRefEntityToScene(const refEntity_t* re);
+void trap_R_AddSkinnedRefEntityToScene(const refEntity_t* re, const float* poseMatrices, int numJoints);
+qhandle_t trap_R_RegisterRagdollModel(const char* modelName, const char* headModelName, int part);
 
 void trap_R_AddPolyToScene(qhandle_t hShader, int numVerts, const polyVert_t* verts);
 void trap_R_AddPolysToScene(qhandle_t hShader, int numVerts, const polyVert_t* verts, int numPolys);

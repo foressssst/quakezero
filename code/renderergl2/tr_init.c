@@ -1529,6 +1529,7 @@ refexport_t* GetRefAPI(int apiVersion, refimport_t* rimp) {
     re.BeginRegistration = RE_BeginRegistration;
     re.RegisterModel = RE_RegisterModel;
     re.RegisterSkin = RE_RegisterSkin;
+    re.RegisterRagdollModel = RE_RegisterRagdollModel;
     re.RegisterShader = RE_RegisterShader;
     re.RegisterShaderNoMip = RE_RegisterShaderNoMip;
     re.ShaderImageSize = RE_ShaderImageSize;
@@ -1545,6 +1546,7 @@ refexport_t* GetRefAPI(int apiVersion, refimport_t* rimp) {
 
     re.ClearScene = RE_ClearScene;
     re.AddRefEntityToScene = RE_AddRefEntityToScene;
+    re.AddSkinnedRefEntityToScene = RE_AddSkinnedRefEntityToScene;
     re.AddPolyToScene = RE_AddPolyToScene;
     re.LightForPoint = R_LightForPoint;
     re.AddLightToScene = RE_AddLightToScene;

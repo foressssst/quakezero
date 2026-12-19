@@ -562,6 +562,12 @@ vmCvar_t cg_lightningImpactCap;
 vmCvar_t cg_screenDamageAlpha;
 vmCvar_t cg_screenDamageAlpha_Team;
 vmCvar_t cg_scalePlayerModelsToBB;
+vmCvar_t cg_ragdoll;
+vmCvar_t cg_ragdollMax;
+vmCvar_t cg_ragdollMaxGibs;
+vmCvar_t cg_ragdollGibLifetime;
+vmCvar_t cg_ragdollGibs;
+vmCvar_t cg_ragdollWeaponEffects;
 
 vmCvar_t cg_autoAction;
 vmCvar_t cg_autoProjectileNudge;
@@ -800,7 +806,7 @@ static cvarTable_t cvarTable[] = {
     {&cg_damagePlumMotion, "cg_damagePlumMotion", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "4"},
     {&cg_damagePlumPop, "cg_damagePlumPop", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_deadBodyColor, "cg_deadBodyColor", "0x101010FF", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
-    {&cg_deadBodyDarken, "cg_deadBodyDarken", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_deadBodyDarken, "cg_deadBodyDarken", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE},
     {&cg_drawCrosshairTeamHealth, "cg_drawCrosshairTeamHealth", "2", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "2"},
     {&cg_drawFragMessages, "cg_drawFragMessages", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_drawFullWeaponBar, "cg_drawFullWeaponBar", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
@@ -1033,6 +1039,12 @@ static cvarTable_t cvarTable[] = {
     {&cg_screenDamageAlpha, "cg_screenDamageAlpha", "200", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
     {&cg_screenDamageAlpha_Team, "cg_screenDamageAlpha_Team", "200", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
     {&cg_scalePlayerModelsToBB, "cg_scalePlayerModelsToBB", "1", CVAR_CHEAT},
+    {&cg_ragdoll, "cg_ragdoll", "1", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
+    {&cg_ragdollMax, "cg_ragdollMax", "16", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
+    {&cg_ragdollMaxGibs, "cg_ragdollMaxGibs", "48", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
+    {&cg_ragdollGibLifetime, "cg_ragdollGibLifetime", "30000", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
+    {&cg_ragdollGibs, "cg_ragdollGibs", "4", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
+    {&cg_ragdollWeaponEffects, "cg_ragdollWeaponEffects", "1", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
 
     {&cg_autoAction, "cg_autoAction", "3", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_USERINFO | CVAR_ARCHIVE, "0", "3"},
     {&cg_autoProjectileNudge, "cg_autoProjectileNudge", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
@@ -3572,6 +3584,7 @@ void CG_ReadResolution(void) {
 void CG_Init(int serverMessageNum, int serverCommandSequence, int clientNum) {
     const char* s;
 
+    CG_RagdollReset();
     memset(&cgs, 0, sizeof(cgs));
     memset(&cg, 0, sizeof(cg));
     memset(cg_entities, 0, sizeof(cg_entities));
@@ -3623,6 +3636,7 @@ void CG_Init(int serverMessageNum, int serverCommandSequence, int clientNum) {
     trap_Cvar_Set("ui_warmup", "0");
 
     CG_InitConsoleCommands();
+    CG_RagdollRegisterHelp();
 
     cg.weaponSelect = WP_MACHINEGUN;
 
@@ -3720,5 +3734,6 @@ void CG_Init(int serverMessageNum, int serverCommandSequence, int clientNum) {
 }
 
 void CG_Shutdown(void) {
+    CG_RagdollShutdown();
     trap_Cvar_Set("cg_weaponAvailability", "0");
 }

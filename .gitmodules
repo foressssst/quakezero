@@ -26,3 +26,7 @@
 	path = code/ffmpeg
 	url = https://github.com/FFmpeg/FFmpeg.git
 	shallow = true
+[submodule "code/box3d"]
+	path = code/box3d
+	url = https://github.com/erincatto/box3d.git
+	shallow = true

@@ -280,6 +280,82 @@ void CG_AddFragment(localEntity_t* le) {
     trap_R_AddRefEntityToScene(&le->refEntity);
 }
 
+void CG_ReactLocalGibFragments(const vec3_t a, const vec3_t b, qboolean line, const vec3_t dirIn,
+                               float radius, float speed, qboolean radial) {
+    localEntity_t* le;
+    localEntity_t* next;
+    vec3_t dirInNorm;
+    if (radius <= 0.0f || speed <= 0.0f) return;
+    VectorCopy(dirIn, dirInNorm);
+    if (!radial && VectorNormalize(dirInNorm) < 1e-4f) {
+        VectorSet(dirInNorm, 0.0f, 0.0f, 1.0f);
+    }
+    for (le = cg_activeLocalEntities.prev; le != &cg_activeLocalEntities; le = next) {
+        vec3_t pos, diff, dir, delta, velocity;
+        float dist, w;
+        int oldType;
+        next = le->prev;
+        if (le->leType != LE_FRAGMENT) continue;
+        oldType = le->pos.trType;
+        if (oldType == TR_STATIONARY) {
+            VectorCopy(le->refEntity.origin, pos);
+        } else {
+            BG_EvaluateTrajectory(&le->pos, cg.time, pos);
+        }
+        if (line) {
+            vec3_t ab, ap;
+            float len2, t, cx, cy, cz;
+            VectorSubtract(b, a, ab);
+            len2 = DotProduct(ab, ab);
+            if (len2 < 1.0f) continue;
+            VectorSubtract(pos, a, ap);
+            t = DotProduct(ap, ab) / len2;
+            if (t < 0.0f) t = 0.0f;
+            if (t > 1.0f) t = 1.0f;
+            cx = a[0] + ab[0] * t;
+            cy = a[1] + ab[1] * t;
+            cz = a[2] + ab[2] * t;
+            dist = sqrtf((pos[0] - cx) * (pos[0] - cx) +
+                         (pos[1] - cy) * (pos[1] - cy) +
+                         (pos[2] - cz) * (pos[2] - cz));
+            diff[0] = pos[0] - cx;
+            diff[1] = pos[1] - cy;
+            diff[2] = pos[2] - cz;
+        } else {
+            VectorSubtract(pos, a, diff);
+            dist = VectorLength(diff);
+        }
+        if (dist > radius) continue;
+        w = 1.0f - (dist / radius) * 0.75f;
+        if (radial) {
+            VectorCopy(diff, dir);
+            if (VectorNormalize(dir) < 1e-4f) VectorCopy(dirInNorm, dir);
+            dir[2] += 0.20f;
+            if (VectorNormalize(dir) < 1e-4f) VectorSet(dir, 0.0f, 0.0f, 1.0f);
+        } else {
+            VectorCopy(dirInNorm, dir);
+        }
+        if (oldType == TR_STATIONARY) {
+            VectorClear(velocity);
+        } else {
+            BG_EvaluateTrajectoryDelta(&le->pos, cg.time, velocity);
+        }
+        VectorScale(dir, speed * w, delta);
+        VectorAdd(velocity, delta, velocity);
+        VectorCopy(pos, le->pos.trBase);
+        VectorCopy(velocity, le->pos.trDelta);
+        le->pos.trTime = cg.time;
+        if (oldType == TR_CUSTOM_GRAVITY || le->leMarkType == LEMT_ELECTROGIB) {
+            le->pos.trType = TR_CUSTOM_GRAVITY;
+            le->pos.gravity = cg_gibGravity.value;
+        } else {
+            le->pos.trType = TR_GRAVITY;
+        }
+        VectorCopy(pos, le->refEntity.origin);
+        if (le->endTime < cg.time + 800) le->endTime = cg.time + 800;
+    }
+}
+
 void CG_AddFadeRGB(localEntity_t* le) {
     refEntity_t* re;
     float c;

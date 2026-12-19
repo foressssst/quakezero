@@ -547,8 +547,19 @@ void InitBodyQue(void) {
     }
 }
 
+static int G_CorpseLifetimeMs(void) {
+    int lifetime = g_corpseLifetime.integer;
+    if (lifetime < CORPSE_LIFETIME_MIN) {
+        lifetime = CORPSE_LIFETIME_MIN;
+    }
+    if (lifetime > CORPSE_LIFETIME_MAX) {
+        lifetime = CORPSE_LIFETIME_MAX;
+    }
+    return lifetime;
+}
+
 void BodySink(gentity_t* ent) {
-    if (level.time - ent->timestamp > 6500) {
+    if (level.time - ent->timestamp > G_CorpseLifetimeMs()) {
         trap_UnlinkEntity(ent);
         ent->physicsObject = qfalse;
         return;
@@ -633,7 +644,13 @@ void CopyToBodyQue(gentity_t* ent) {
     body->r.contents = CONTENTS_CORPSE;
     body->r.ownerNum = ent->s.number;
 
-    body->nextthink = level.time + 5000;
+    {
+        int sinkStart = G_CorpseLifetimeMs() - CORPSE_SINK_TIME;
+        if (sinkStart < 0) {
+            sinkStart = 0;
+        }
+        body->nextthink = level.time + sinkStart;
+    }
     body->think = BodySink;
 
     body->die = body_die;
