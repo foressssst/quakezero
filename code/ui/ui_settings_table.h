@@ -30,7 +30,7 @@ static const stOption_t stOpts_cg_crosshairhitstyle[] = {{"None", "0"}, {"Damage
 static const stOption_t stOpts_cg_crosshairhittime[] = {{"Short", "100"}, {"Normal", "200.0"}, {"Long", "500"}};
 static const stOption_t stOpts_cg_poweruppois[] = {{"Off", "0"}, {"Through Walls", "1"}, {"Always On", "2"}};
 static const stOption_t stOpts_cg_forceteamskin[] = {{"None", ""}, {"Red", "red"}, {"Blue", "blue"}, {"Bright", "bright"}, {"Sport", "sport"}, {"Sport (Red)", "sport_red"}, {"Sport (Blue)", "sport_blue"}, {"Fullbright", "fb"}};
-static const stOption_t stOpts_cg_enemyoutline[] = {{"Off", "0"}, {"Thin", "1"}, {"Medium", "2"}, {"Thick", "3"}};
+static const stOption_t stOpts_playerOutline[] = {{"Off", "0"}, {"Thin", "1"}, {"Medium", "2"}, {"Thick", "3"}};
 static const stOption_t stOpts_cg_forceenemyskin[] = {{"None", ""}, {"Red", "red"}, {"Blue", "blue"}, {"Bright", "bright"}, {"Sport", "sport"}, {"Sport (Red)", "sport_red"}, {"Sport (Blue)", "sport_blue"}, {"Fullbright", "fb"}};
 static const stOption_t stOpts_cg_drawgun[] = {{"Hidden", "0"}, {"Normal", "1"}, {"Still", "2"}, {"Transparent", "3"}};
 static const stOption_t stOpts_cg_guny[] = {{"Default", "0"}, {"Left", "18"}, {"Center", "3"}, {"Right", "-10"}};
@@ -317,6 +317,9 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_TEAM, "Team Upper Color", "cg_teamuppercolor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "Color of the forced teammate model's torso.", 0},
     {ST_TAB_TEAM, "Team Lower Color", "cg_teamlowercolor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "Color of the forced teammate model's legs.", 0},
     {ST_TAB_TEAM, "Team Frozen Color", "cg_teamfrozencolor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "Color of the ice effect on frozen teammates.", 0},
+    {ST_TAB_TEAM, "Team Outline", "cg_teamoutline", ST_SELECT, 0.0f, 3.0f, 0.0f, stOpts_playerOutline, 4, "A line around teammates, only where you can see them, never through walls. Thin, Medium and Thick are about 1.4, 2.2 and 3.2 screen pixels at any distance. The teammate model shown here wears it. Bind a key to switch it: bind o \"toggle cg_teamOutline 0 2\".", 0},
+    {ST_TAB_TEAM, "Team Outline Color", "cg_teamoutlinecolor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "The color of the team outline.", 0},
+    {ST_TAB_TEAM, "Team Outline Edge", "cg_teamoutlineedge", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Adds a dark rim 1 pixel outside the outline, so it stays visible on bright walls and sky.", 0},
     {ST_TAB_TEAM, "Force Team Weapon Color", "cg_forceteamweaponcolor", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Force teammates' grenades and rails to use 'Team Upper' color.", 0},
     {ST_TAB_TEAM, "Team Damage Indicator", "cg_screendamage_team", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "Choose the color in which teammate hits are indicated on your screen.", 0},
     {ST_TAB_TEAM, "Team Damage Alpha", "cg_screendamagealpha_team", ST_RANGE, 0.0f, 255.0f, 5.0f, NULL, 0, "How strongly the screen flashes when a teammate hurts you. 0 turns it off.", 0},
@@ -327,7 +330,7 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_TEAM, "Enemy Upper Color", "cg_enemyuppercolor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "Color of the forced enemy model's torso.", 1},
     {ST_TAB_TEAM, "Enemy Lower Color", "cg_enemylowercolor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "Color of the forced enemy model's legs.", 1},
     {ST_TAB_TEAM, "Enemy Frozen Color", "cg_enemyfrozencolor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "Color of the ice effect on frozen enemies.", 1},
-    {ST_TAB_TEAM, "Enemy Outline", "cg_enemyoutline", ST_SELECT, 0.0f, 3.0f, 0.0f, stOpts_cg_enemyoutline, 4, "A line around enemies, only where you can see them, never through walls. Thin, Medium and Thick are about 1.4, 2.2 and 3.2 screen pixels at any distance. The enemy model shown here wears it. Bind a key to switch it: bind o \"toggle cg_enemyOutline 0 2\".", 1},
+    {ST_TAB_TEAM, "Enemy Outline", "cg_enemyoutline", ST_SELECT, 0.0f, 3.0f, 0.0f, stOpts_playerOutline, 4, "A line around enemies, only where you can see them, never through walls. Thin, Medium and Thick are about 1.4, 2.2 and 3.2 screen pixels at any distance. The enemy model shown here wears it. Bind a key to switch it: bind o \"toggle cg_enemyOutline 0 2\".", 1},
     {ST_TAB_TEAM, "Enemy Outline Color", "cg_enemyoutlinecolor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "The color of the enemy outline.", 1},
     {ST_TAB_TEAM, "Enemy Outline Edge", "cg_enemyoutlineedge", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Adds a dark rim 1 pixel outside the outline, so it stays visible on bright walls and sky.", 1},
     {ST_TAB_TEAM, "Bright Weapon Outline", "cg_brightweaponsoutline", ST_SELECT, 0.0f, 3.0f, 0.0f, stOpts_cg_brightweaponsoutline, 4, "A line around the weapons that Bright Weapons (Video tab) colours: other players' and the ones on the map, never your own. Only where you can see the weapon, never through walls, and never more than 2 units past it, so far away it gets thinner. The enemy model shown here holds one.", 1},

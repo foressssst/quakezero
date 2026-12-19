@@ -439,6 +439,10 @@ static const cvarHelp_t cvarHelp[] = {
     {"cg_enemyFrozenColor", "colour of the ice effect on frozen enemies, as 0xRRGGBBAA"},
     {"cg_enemyHeadColor", "colour of the forced enemy model's head, as 0xRRGGBBAA"},
     {"cg_enemyUpperColor", "colour of the forced enemy model's torso, as 0xRRGGBBAA"},
+    {"cg_teamOutline", "outline around teammate models, only where they can be seen: 0 off, 1 thin, 2 medium, 3 thick\n"
+                        "(about 1.4, 2.2 and 3.2 screen pixels at any distance)"},
+    {"cg_teamOutlineColor", "colour of the team outline, as 0xRRGGBBAA"},
+    {"cg_teamOutlineEdge", "1 adds a dark rim one pixel outside the team outline"},
     {"cg_enemyOutline", "outline around enemy models, only where they can be seen: 0 off, 1 thin, 2 medium, 3 thick\n"
                         "(about 1.4, 2.2 and 3.2 screen pixels at any distance)"},
     {"cg_enemyOutlineColor", "colour of the enemy outline, as 0xRRGGBBAA"},
