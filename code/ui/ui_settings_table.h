@@ -439,6 +439,7 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_SOUND, "Chat Beep", "cg_chatbeep", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Play a chat beep sound when a chat message is received.", 1},
     {ST_TAB_SOUND, "Team Chat Beep", "cg_teamchatbeep", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Play a chat beep sound when a teamchat message is received.", 1},
     {ST_TAB_SOUND, "Vote Beep", "cg_voteBeep", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Play a beep sound when a vote is called and when someone votes.", 1},
+    {ST_TAB_SOUND, "Use Sound", "cg_useSound", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Play a sound when Use Item is pressed without a holdable item.", 1},
     {ST_TAB_SOUND, "Doppler Sound", "s_doppler", ST_BOOL, 0.0f, 0.0f, 0.0f, NULL, 0, "Use doppler sound effects.", 1},
     {ST_TAB_SOUND, "3D Sound (HRTF)", "s_hrtf", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "3D sound for headphones: places sounds in front of you, behind, above and below. Works with any headphones (in-ear, over-ear, open-back). Turn it off for speakers, a soundbar or a home cinema. While it's on, turn off your headset's own virtual surround (7.1).", 1},
     {ST_TAB_SOUND, "End Game Buzzer", "cg_buzzersound", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Play the buzzer sound at the end of the match.", 1},

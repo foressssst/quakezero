@@ -547,7 +547,9 @@ static void CG_UseItem(centity_t* cent) {
 
     switch (itemNum) {
         case HI_NONE:
-            trap_S_StartSound(NULL, es->number, CHAN_BODY, cgs.media.useNothingSound);
+            if (cg_useSound.integer) {
+                trap_S_StartSound(NULL, es->number, CHAN_BODY, cgs.media.useNothingSound);
+            }
             break;
 
         case HI_MEDKIT:
