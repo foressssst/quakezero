@@ -1014,6 +1014,22 @@ static int GLimp_SetMode(int mode, int fullscreen, qboolean noborder, qboolean f
 
     {
         SDL_PropertiesID props = SDL_GetWindowProperties(SDL_window);
+        int requestedWidth = glConfig.vidWidth;
+        int requestedHeight = glConfig.vidHeight;
+
+        if (fullscreen == 1) {
+            int pw, ph;
+
+            if (SDL_GetWindowSizeInPixels(SDL_window, &pw, &ph) && pw >= 32 && ph >= 32 &&
+                (pw != glConfig.vidWidth || ph != glConfig.vidHeight)) {
+                ri.Printf(PRINT_ALL, "...display has no %dx%d mode, using %dx%d\n", glConfig.vidWidth,
+                          glConfig.vidHeight, pw, ph);
+                glConfig.vidWidth = pw;
+                glConfig.vidHeight = ph;
+                glConfig.windowAspect = (float)pw / (float)ph;
+                ri.Cvar_Set("r_aspectRatio", va("%d", R_AspectRatioOf(pw, ph)));
+            }
+        }
 
         SDL_SetNumberProperty(props, "qz.api", GLimp_Api());
         SDL_SetNumberProperty(props, "qz.fullscreen", fullscreen);
@@ -1025,8 +1041,8 @@ static int GLimp_SetMode(int mode, int fullscreen, qboolean noborder, qboolean f
         SDL_SetNumberProperty(props, "qz.stereo", r_stereoEnabled->integer);
         SDL_SetNumberProperty(props, "qz.fixed", fixedFunction);
         SDL_SetNumberProperty(props, "qz.monitor", r_monitor ? r_monitor->integer : 0);
-        SDL_SetNumberProperty(props, "qz.width", glConfig.vidWidth);
-        SDL_SetNumberProperty(props, "qz.height", glConfig.vidHeight);
+        SDL_SetNumberProperty(props, "qz.width", requestedWidth);
+        SDL_SetNumberProperty(props, "qz.height", requestedHeight);
     }
 
     GLimp_DetectAvailableModes();
