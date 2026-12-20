@@ -1307,6 +1307,8 @@ extern vmCvar_t g_bestStartingWeapons;
 extern vmCvar_t g_botSpawnList;
 extern vmCvar_t g_complaintDamageThreshold;
 extern vmCvar_t g_complaintLimit;
+extern vmCvar_t g_corpseGibResistance;
+extern vmCvar_t g_corpseLifetime;
 extern vmCvar_t g_customSettings;
 extern vmCvar_t g_debugFlags;
 extern vmCvar_t g_debugThawTime;

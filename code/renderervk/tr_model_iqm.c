@@ -1130,6 +1130,15 @@ static void ComputePoseMats( iqmData_t *data, int frame, int oldframe,
 	}
 }
 
+static void GetPoseMats( iqmData_t *data, int frame, int oldframe, float backlerp, float *poseMats ) {
+	int sp = backEnd.currentEntity ? backEnd.currentEntity->skinnedPose : 0;
+	if ( sp > 0 && sp <= MAX_SKINNED_POSES && data->num_joints > 0 && data->num_joints <= MAX_SKINNED_JOINTS ) {
+		Com_Memcpy( poseMats, r_skinnedPoses[sp - 1], (size_t)data->num_joints * 12 * sizeof(float) );
+		return;
+	}
+	ComputePoseMats( data, frame, oldframe, backlerp, poseMats );
+}
+
 static void ComputeJointMats( iqmData_t *data, int frame, int oldframe,
 			      float backlerp, float *mat ) {
 	float	*mat1;
@@ -1195,7 +1204,7 @@ void RB_IQMSurfaceAnim( const surfaceType_t *surface ) {
 	outColor = &tess.vertexColors[tess.numVertexes];
 
 	if ( data->num_poses > 0 ) {
-		ComputePoseMats( data, frame, oldframe, backlerp, poseMats );
+		GetPoseMats( data, frame, oldframe, backlerp, poseMats );
 
 		for( i = 0; i < surf->num_influences; i++ ) {
 			int influence = surf->first_influence + i;

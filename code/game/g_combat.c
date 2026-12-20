@@ -245,7 +245,22 @@ void GibEntity(gentity_t* self) {
 }
 
 void body_die(gentity_t* self, gentity_t* inflictor, gentity_t* attacker, int damage, int meansOfDeath) {
-    if (self->health > GIB_HEALTH) {
+    int resistance = g_corpseGibResistance.integer;
+    int threshold = GIB_HEALTH;
+
+    if (resistance < 0) {
+        resistance = 0;
+    }
+    if (resistance > 4000) {
+        resistance = 4000;
+    }
+    threshold -= resistance;
+    /* G_Damage clamps health to -999 before calling die; never put the
+     * threshold below that or the corpse could stop gibbing entirely. */
+    if (threshold < -999) {
+        threshold = -999;
+    }
+    if (self->health > threshold) {
         return;
     }
     GibEntity(self);

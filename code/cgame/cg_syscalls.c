@@ -63,6 +63,14 @@ int trap_Cvar_Generation(void) {
     return syscall(CG_CVAR_GENERATION);
 }
 
+void trap_Cvar_SetHelp(const char* var_name, const char* help) {
+    syscall(CG_CVAR_SETHELP, var_name, help);
+}
+
+void trap_Cmd_SetHelp(const char* cmd_name, const char* help) {
+    syscall(CG_CMD_SETHELP, cmd_name, help);
+}
+
 void trap_Cvar_Set(const char* var_name, const char* value) {
     syscall(CG_CVAR_SET, var_name, value);
 }
@@ -302,6 +310,14 @@ void trap_R_ClearScene(void) {
 void trap_R_AddRefEntityToScene(const refEntity_t* re) {
     CG_SplitRecordEntity(re);
     syscall(CG_R_ADDREFENTITYTOSCENE, re);
+}
+
+void trap_R_AddSkinnedRefEntityToScene(const refEntity_t* re, const float* poseMatrices, int numJoints) {
+    syscall(CG_R_ADD_SKINNEDREFENTITYTOSCENE, re, poseMatrices, numJoints);
+}
+
+qhandle_t trap_R_RegisterRagdollModel(const char* modelName, const char* headModelName, int part) {
+    return syscall(CG_R_REGISTER_RAGDOLL_MODEL, modelName, headModelName, part);
 }
 
 void trap_R_AddPolyToScene(qhandle_t hShader, int numVerts, const polyVert_t* verts) {

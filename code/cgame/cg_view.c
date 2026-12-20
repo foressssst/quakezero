@@ -1158,6 +1158,8 @@ void CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoP
         return;
     }
 
+    CG_RagdollFrame();
+
     if (cg.showScores && !cg.demoPlayback && cg.scoresRequestTime + 2000 < cg.time) {
         cg.scoresRequestTime = cg.time;
         trap_SendClientCommand("score");
@@ -1205,6 +1207,7 @@ void CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoP
         CG_AddParticles();
         CG_AddLocalEntities();
         CG_SpawnPeekAddEntities();
+        CG_RagdollPostEntities();
     }
     CG_AddViewWeapon(&cg.predictedPlayerState);
 

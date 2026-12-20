@@ -1053,6 +1053,8 @@ static consoleCommand_t commands[] = {
     {"clientmute", CG_ClientMute_f},
     {"split", CG_Split_f},
     {"splitnext", CG_SplitNext_f},
+    {"cg_ragdoll_explode", CG_RagdollExplode_f},
+    {"cg_ragdoll_dump", CG_RagdollDump_f},
 };
 
 qboolean CG_ConsoleCommand(void) {

@@ -123,6 +123,8 @@ vmCvar_t g_bestStartingWeapons;
 vmCvar_t g_botSpawnList;
 vmCvar_t g_complaintDamageThreshold;
 vmCvar_t g_complaintLimit;
+vmCvar_t g_corpseGibResistance;
+vmCvar_t g_corpseLifetime;
 vmCvar_t g_customSettings;
 vmCvar_t g_debugFlags;
 vmCvar_t g_debugThawTime;
@@ -903,6 +905,8 @@ static cvarTable_t gameCvarTable[] = {
     {&g_botSpawnList, "g_botSpawnList", "", 0, 0, NULL},
     {&g_complaintDamageThreshold, "g_complaintDamageThreshold", "400", CVAR_ARCHIVE, 0, NULL},
     {&g_complaintLimit, "g_complaintLimit", "5", CVAR_ARCHIVE, 0, NULL},
+    {&g_corpseGibResistance, "g_corpseGibResistance", "0", CVAR_GAMERULE, 0, NULL},
+    {&g_corpseLifetime, "g_corpseLifetime", "6500", CVAR_GAMERULE | CVAR_SERVERINFO, 0, NULL},
     {&g_customSettings, "g_customSettings", "0", CVAR_SERVERINFO, 0, NULL},
     {&g_debugFlags, "g_debugFlags", "0", 0, 0, NULL},
     {&g_debugThawTime, "g_debugThawTime", "0", 0, 0, NULL},
@@ -1312,7 +1316,8 @@ void G_RegisterCvars(void) {
 static const char* const g_announcedCvars[] = {
     "armor_tiered", "capturelimit", "dmflags", "fraglimit", "g_allTalk", "g_ammoPack",
     "g_ammoPackHack", "g_ammoRespawn", "g_bestStartingWeapons", "g_complaintDamageThreshold",
-    "g_complaintLimit", "g_damage_bfg", "g_damage_cg", "g_damage_g", "g_damage_gh", "g_damage_gl",
+    "g_complaintLimit", "g_corpseGibResistance", "g_corpseLifetime",
+    "g_damage_bfg", "g_damage_cg", "g_damage_g", "g_damage_gh", "g_damage_gl",
     "g_damage_hmg", "g_damage_lg", "g_damage_lg_falloff", "g_damage_mg", "g_damage_ng",
     "g_damage_pg", "g_damage_pl", "g_damage_rg", "g_damage_rl", "g_damage_sg",
     "g_damage_sg_falloff", "g_damage_sg_outer", "g_debugFlags", "g_debugInactivity",

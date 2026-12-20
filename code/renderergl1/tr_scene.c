@@ -37,6 +37,9 @@ static int			r_firstScenePoly;
 
 static int			r_numpolyverts;
 
+int r_numSkinnedPoses;
+float r_skinnedPoses[MAX_SKINNED_POSES][MAX_SKINNED_JOINTS * 12];
+
 void R_InitNextFrame( void ) {
 
 	if ( glConfig.smpActive ) {
@@ -60,6 +63,8 @@ void R_InitNextFrame( void ) {
 
 	r_numentities = 0;
 	r_firstSceneEntity = 0;
+
+	r_numSkinnedPoses = 0;
 
 	r_numpolys = 0;
 	r_firstScenePoly = 0;
@@ -186,7 +191,39 @@ void RE_AddRefEntityToScene( const refEntity_t *ent ) {
 
 	backEndData->entities[r_numentities].e = *ent;
 	backEndData->entities[r_numentities].lightingCalculated = qfalse;
+	backEndData->entities[r_numentities].skinnedPose = 0;
 
+	r_numentities++;
+}
+
+void RE_AddSkinnedRefEntityToScene( const refEntity_t *ent, const float *poseMatrices, int numJoints ) {
+	int slot, n;
+
+	if ( !tr.registered ) {
+		return;
+	}
+	if ( r_numentities >= MAX_REFENTITIES ) {
+		ri.Printf( PRINT_DEVELOPER, "RE_AddSkinnedRefEntityToScene: Dropping refEntity, reached MAX_REFENTITIES\n" );
+		return;
+	}
+	if ( isnan_fp( &ent->origin[0] ) || isnan_fp( &ent->origin[1] ) || isnan_fp( &ent->origin[2] ) ) {
+		return;
+	}
+	if ( (unsigned)ent->reType >= RT_MAX_REF_ENTITY_TYPE ) {
+		ri.Error( ERR_DROP, "RE_AddSkinnedRefEntityToScene: bad reType %i", ent->reType );
+	}
+	if ( !poseMatrices || numJoints <= 0 || numJoints > MAX_SKINNED_JOINTS || r_numSkinnedPoses >= MAX_SKINNED_POSES ) {
+		RE_AddRefEntityToScene( ent );
+		return;
+	}
+	slot = r_numSkinnedPoses;
+	n = numJoints * 12;
+	Com_Memcpy( r_skinnedPoses[slot], poseMatrices, (size_t)n * sizeof(float) );
+	r_numSkinnedPoses++;
+
+	backEndData->entities[r_numentities].e = *ent;
+	backEndData->entities[r_numentities].lightingCalculated = qfalse;
+	backEndData->entities[r_numentities].skinnedPose = slot + 1;
 	r_numentities++;
 }
 

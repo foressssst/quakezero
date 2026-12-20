@@ -554,6 +554,20 @@ void CG_ParseServerinfo(void) {
     cgs.timelimit_overtime = atoi(Info_ValueForKey(info, "g_overtime"));
     cgs.itemHeight = atoi(Info_ValueForKey(info, "g_itemHeight"));
     cgs.gravity = atoi(Info_ValueForKey(info, "g_gravity"));
+    {
+        const char* corpseLifetime = Info_ValueForKey(info, "g_corpseLifetime");
+        if (corpseLifetime && corpseLifetime[0]) {
+            cgs.corpseLifetime = atoi(corpseLifetime);
+            if (cgs.corpseLifetime < CORPSE_LIFETIME_MIN) {
+                cgs.corpseLifetime = CORPSE_LIFETIME_MIN;
+            }
+            if (cgs.corpseLifetime > CORPSE_LIFETIME_MAX) {
+                cgs.corpseLifetime = CORPSE_LIFETIME_MAX;
+            }
+        } else {
+            cgs.corpseLifetime = CORPSE_LIFETIME_DEFAULT;
+        }
+    }
     cgs.weaponRespawn = atoi(Info_ValueForKey(info, "g_weaponRespawn"));
     cgs.itemTimers = atoi(Info_ValueForKey(info, "g_itemTimers"));
     cgs.quadDamageFactor = atoi(Info_ValueForKey(info, "g_quadDamageFactor"));
@@ -1679,6 +1693,19 @@ static void CG_ParseDamageReport(void) {
     }
 }
 
+static qboolean CG_ChatContainsHere(const char* text) {
+    const char* p;
+    if (!text) return qfalse;
+    p = text;
+    while ((p = Q_stristr(p, "here")) != NULL) {
+        qboolean before = (p == text || !Q_isalpha((unsigned char)p[-1])) ? qtrue : qfalse;
+        qboolean after = (!Q_isalpha((unsigned char)p[4])) ? qtrue : qfalse;
+        if (before && after) return qtrue;
+        p += 4;
+    }
+    return qfalse;
+}
+
 static void CG_ServerCommand(void) {
     const char* cmd;
     char text[MAX_SAY_TEXT];
@@ -1756,6 +1783,9 @@ static void CG_ServerCommand(void) {
     }
 
     if (!strcmp(cmd, "chat")) {
+        if (CG_ChatContainsHere(CG_Argv(1))) {
+            CG_RagdollDebugDump("chat HERE");
+        }
         if (cg_teamChatsOnly.integer || CG_ChatMuted(CG_Argv(1))) {
             return;
         }
@@ -1777,6 +1807,9 @@ static void CG_ServerCommand(void) {
     }
 
     if (!strcmp(cmd, "bchat")) {
+        if (CG_ChatContainsHere(CG_Argv(1))) {
+            CG_RagdollDebugDump("bchat HERE");
+        }
         trap_S_StartLocalSound(cgs.media.talkSound, CHAN_LOCAL_SOUND);
         Q_strncpyz(text, CG_Argv(1), MAX_SAY_TEXT);
         CG_RemoveChatEscapeChar(text);
@@ -1817,6 +1850,9 @@ static void CG_ServerCommand(void) {
     }
 
     if (!strcmp(cmd, "tchat")) {
+        if (CG_ChatContainsHere(CG_Argv(1))) {
+            CG_RagdollDebugDump("tchat HERE");
+        }
         if (CG_ChatMuted(CG_Argv(1))) {
             return;
         }

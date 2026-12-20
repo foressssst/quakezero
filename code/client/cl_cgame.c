@@ -496,6 +496,12 @@ static intptr_t CL_CgameSystemCallsInner(intptr_t* args) {
             return 0;
         case CG_CVAR_GENERATION:
             return Cvar_Generation();
+        case CG_CVAR_SETHELP:
+            Cvar_SetHelp(VMA(1), VMA(2));
+            return 0;
+        case CG_CMD_SETHELP:
+            Cmd_SetHelp(VMA(1), VMA(2));
+            return 0;
         case CG_CVAR_SET:
             Cvar_SetSafe(VMA(1), VMA(2));
             return 0;
@@ -643,6 +649,11 @@ static intptr_t CL_CgameSystemCallsInner(intptr_t* args) {
         case CG_R_ADDREFENTITYTOSCENE:
             re.AddRefEntityToScene(VMA(1));
             return 0;
+        case CG_R_ADD_SKINNEDREFENTITYTOSCENE:
+            re.AddSkinnedRefEntityToScene(VMA(1), VMA(2), args[3]);
+            return 0;
+        case CG_R_REGISTER_RAGDOLL_MODEL:
+            return re.RegisterRagdollModel(VMA(1), VMA(2), args[3]);
         case CG_R_ADDPOLYTOSCENE:
             re.AddPolyToScene(args[1], args[2], VMA(3), 1);
             return 0;
