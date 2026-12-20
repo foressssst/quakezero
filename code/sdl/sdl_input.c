@@ -75,6 +75,12 @@ static void IN_WinKeyStop(void);
 
 #define CTRL(a) ((a) - 'a' + 1)
 
+#ifdef __APPLE__
+static qboolean IN_CommandPaste(const SDL_KeyboardEvent* key) {
+    return (key->key == 'v' && (key->mod & SDL_KMOD_GUI) && !(key->mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT))) ? qtrue : qfalse;
+}
+#endif
+
 static int IN_PositionKey(SDL_Scancode scancode) {
     if (scancode >= SDL_SCANCODE_A && scancode <= SDL_SCANCODE_Z) {
         return 'a' + scancode - SDL_SCANCODE_A;
@@ -973,6 +979,10 @@ static void IN_ProcessEvents(void) {
                     Com_QueueEvent(in_eventTime, SE_CHAR, CTRL('h'), 0, 0, NULL);
                 else if (keys[K_CTRL].down && e.key.key >= 'a' && e.key.key <= 'z')
                     Com_QueueEvent(in_eventTime, SE_CHAR, CTRL((int)e.key.key), 0, 0, NULL);
+#ifdef __APPLE__
+                else if (IN_CommandPaste(&e.key))
+                    Com_QueueEvent(in_eventTime, SE_CHAR, CTRL('v'), 0, 0, NULL);
+#endif
 
                 lastKeyDown = key;
                 break;
