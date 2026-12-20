@@ -1960,11 +1960,50 @@ static void CG_DrawFollowPlayerName(rectDef_t *rect, int ownerDraw, int align, f
     CG_OwnerDrawText(x, rect->y, scale, nameColor, text, 0, 0, textStyle);
 }
 
+static void CG_DrawFreezeTotal(float x, float y, const char *label, vec4_t tint, int total, int style) {
+    const float labelScale = 0.14f;
+    vec4_t valueColor = { 217 / 255.0f, 217 / 255.0f, 217 / 255.0f, tint[3] };
+    const char *value = va("%d", total);
+    float labelX = x - CG_DrawTextWidth(label, labelScale, 0, 0) * 0.5f;
+
+    CG_DrawText(labelX, y - 3, 0, labelScale, tint, label, 0, 0, style);
+    CG_DrawText(labelX, y + 5, 0, 0.17f, valueColor, value, 0, 0, style);
+}
+
+static void CG_DrawFreezeHeader(int team, const rectDef_t *rect, const char *name,
+                                float scale, vec4_t color, int style) {
+    vec4_t gold = { 207 / 255.0f, 166 / 255.0f, 64 / 255.0f, color[3] };
+    vec4_t ice = { 128 / 255.0f, 173 / 255.0f, 196 / 255.0f, color[3] };
+    int i, scores = 0, thaws = 0;
+    float width, nameX, scoresX;
+
+    for (i = 0; i < cg.numScores; i++) {
+        const score_t *player = &cg.scores[i];
+        if (player->team != team)
+            continue;
+        if (player->score != -999 && player->score != -9999)
+            scores += player->score;
+        thaws += player->thaws;
+    }
+
+    // Both FT menus anchor the name at the inner edge of the 205-unit team bar.
+    width = CG_DrawTextWidth(name, scale, 0, 0);
+    if (width > 82) {
+        scale *= 82.0f / width;
+        width = CG_DrawTextWidth(name, scale, 0, 0);
+    }
+    nameX = team == TEAM_RED ? rect->x - 189 : rect->x + 189 - width;
+    scoresX = team == TEAM_RED ? rect->x - 79 : rect->x + 25;
+    CG_DrawText(nameX, rect->y, 0, scale, color, name, 0, 0, style);
+    CG_DrawFreezeTotal(scoresX, rect->y, "SCORES", gold, scores, style);
+    CG_DrawFreezeTotal(scoresX + 54, rect->y, "THAWS", ice, thaws, style);
+}
+
 static void CG_DrawTeamName(int ownerDraw, rectDef_t* rect, float scale, vec4_t color, int textStyle, int align) {
     char name[40];
     float x;
 
-    if (ownerDraw == CG_RED_NAME) {
+    if (ownerDraw == CG_RED_NAME || ownerDraw == CG_FT_RED_HEADER) {
         Q_strncpyz(name, cg_redTeamName.string, sizeof(name));
         if (!name[0]) {
             Q_strncpyz(name, "Red Team", sizeof(name));
@@ -1974,6 +2013,12 @@ static void CG_DrawTeamName(int ownerDraw, rectDef_t* rect, float scale, vec4_t 
         if (!name[0]) {
             Q_strncpyz(name, "Blue Team", sizeof(name));
         }
+    }
+
+    if (cgs.gametype == GT_FREEZE && (ownerDraw == CG_FT_RED_HEADER || ownerDraw == CG_FT_BLUE_HEADER)) {
+        CG_DrawFreezeHeader(ownerDraw == CG_FT_RED_HEADER ? TEAM_RED : TEAM_BLUE,
+                            rect, name, scale, color, textStyle);
+        return;
     }
 
     x = rect->x;
@@ -4326,6 +4371,8 @@ void CG_OwnerDraw(float x, float y, float w, float h, float text_x, float text_y
             break;
         case CG_RED_NAME:
         case CG_BLUE_NAME:
+        case CG_FT_RED_HEADER:
+        case CG_FT_BLUE_HEADER:
             CG_DrawTeamName(ownerDraw, &rect, scale, color, textStyle, align);
             break;
         case CG_RED_OWNED_FLAGS:

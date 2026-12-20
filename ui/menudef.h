@@ -496,6 +496,8 @@
 #define	CG_FLAG_STATUS						337
 #define CG_HEALTH_COLORIZED					338
 #define	CG_MATCH_STATE						339
+#define CG_FT_RED_HEADER                    340
+#define CG_FT_BLUE_HEADER                   341
 
 #define UI_OWNERDRAW_BASE				512
 #define UI_HANDICAP						513

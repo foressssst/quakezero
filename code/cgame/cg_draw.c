@@ -3053,6 +3053,16 @@ static void CG_DrawTeamVote(void) {
 	CG_Text_Paint(4, 324, 0.22f, colorYellow, s, 0, 0, ITEM_TEXTSTYLE_SHADOWED);
 }
 
+static void CG_SetFreezeTeamHeaders(menuDef_t *menu) {
+	itemDef_t *red = Menu_FindItemByName(menu, "scores_redteam_name");
+	itemDef_t *blue = Menu_FindItemByName(menu, "scores_blueteam_name");
+
+	if (red && red->window.ownerDraw == CG_RED_NAME)
+		red->window.ownerDraw = CG_FT_RED_HEADER;
+	if (blue && blue->window.ownerDraw == CG_BLUE_NAME)
+		blue->window.ownerDraw = CG_FT_BLUE_HEADER;
+}
+
 void CG_SetEndScoreboardMenu(void) {
 	switch (cgs.gametype) {
 	case GT_FFA:        menuScoreboard = Menus_FindByName("score_menu_ffa");         menuEndScoreboard = Menus_FindByName("endscore_menu_ffa"); break;
@@ -3064,7 +3074,12 @@ void CG_SetEndScoreboardMenu(void) {
 	case GT_CTF:        menuScoreboard = Menus_FindByName("teamscore_menu_ctf");     menuEndScoreboard = Menus_FindByName("endteamscore_menu_ctf"); break;
 	case GT_1FCTF:      menuScoreboard = Menus_FindByName("teamscore_menu_1fctf");   menuEndScoreboard = Menus_FindByName("endteamscore_menu_1fctf"); break;
 	case GT_HARVESTER:  menuScoreboard = Menus_FindByName("teamscore_menu_har");     menuEndScoreboard = Menus_FindByName("endteamscore_menu_har"); break;
-	case GT_FREEZE:     menuScoreboard = Menus_FindByName("teamscore_menu_ft");      menuEndScoreboard = Menus_FindByName("endteamscore_menu_ft"); break;
+	case GT_FREEZE:
+		menuScoreboard = Menus_FindByName("teamscore_menu_ft");
+		menuEndScoreboard = Menus_FindByName("endteamscore_menu_ft");
+		CG_SetFreezeTeamHeaders(menuScoreboard);
+		CG_SetFreezeTeamHeaders(menuEndScoreboard);
+		break;
 	case GT_DOMINATION: menuScoreboard = Menus_FindByName("teamscore_menu_dom");     menuEndScoreboard = Menus_FindByName("endteamscore_menu_dom"); break;
 	case GT_AD:         menuScoreboard = Menus_FindByName("teamscore_menu_ad");      menuEndScoreboard = Menus_FindByName("endteamscore_menu_ad"); break;
 	default:            menuScoreboard = Menus_FindByName("teamscore_menu");         menuEndScoreboard = Menus_FindByName("endteamscore_menu"); break;
