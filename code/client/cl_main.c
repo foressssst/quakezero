@@ -3507,7 +3507,7 @@ static void CL_LauncherJoinFrame(void) {
             char c = text[i];
 
             if (!(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && c != '.' && c != '-' &&
-                c != '_' && c != '~') {
+                c != '_' && c != '~' && c != '(' && c != ')') {
                 return;
             }
         }
