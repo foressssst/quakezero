@@ -2497,7 +2497,7 @@ void CG_Player(centity_t* cent) {
     if (cg_shadows.integer == 3 && shadow) {
         renderfx |= RF_SHADOW_PLANE;
     }
-    renderfx |= RF_LIGHTING_ORIGIN;
+    renderfx |= RF_LIGHTING_ORIGIN | RF_PLAYER_MODEL;
     if (cgs.gametype == GT_HARVESTER) {
         CG_PlayerTokens(cent, renderfx);
     }

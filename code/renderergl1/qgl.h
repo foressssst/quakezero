@@ -94,6 +94,9 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define GL_BGRA                             0x80E1
 #endif
 
+#ifndef GL_DEPTH_COMPONENT24
+#define GL_DEPTH_COMPONENT24 0x81A6
+#endif
 #ifndef GL_DEPTH_COMPONENT32
 #define GL_DEPTH_COMPONENT32                0x81A7
 #endif
@@ -193,6 +196,8 @@ typedef char GLchar;
 	GLE( void, glReadPixels, GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLvoid *pixels ) \
 	GLE( void, glScissor, GLint x, GLint y, GLsizei width, GLsizei height ) \
 	GLE( void, glShadeModel, GLenum mode ) \
+	GLE( void, glCopyTexSubImage2D, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint x, GLint y, GLsizei width, GLsizei height ) \
+	GLE( void, glStencilMask, GLuint mask ) \
 	GLE( void, glStencilFunc, GLenum func, GLint ref, GLuint mask ) \
 	GLE( void, glStencilOp, GLenum fail, GLenum zfail, GLenum zpass ) \
 	GLE( void, glTexCoordPointer, GLint size, GLenum type, GLsizei stride, const GLvoid *pointer ) \

@@ -86,6 +86,7 @@ cvar_t	*r_latencyStats;
 cvar_t	*r_vbo;
 #endif
 cvar_t	*r_fbo;
+cvar_t *r_celOutline, *r_celWidth;
 cvar_t	*r_hdr;
 cvar_t	*r_bloom;
 cvar_t	*r_bloom_threshold;
@@ -1604,6 +1605,10 @@ static void R_Register( void )
 	r_device->modified = qfalse;
 
 	r_fbo = ri.Cvar_Get( "r_fbo", "1", CVAR_ARCHIVE_ND | CVAR_LATCH );
+	r_celOutline = ri.Cvar_Get( "r_celOutline", "0", CVAR_ARCHIVE_ND );
+	RI_Cvar_CheckRange( r_celOutline, "0", "7", CV_INTEGER );
+	r_celWidth = ri.Cvar_Get( "r_celWidth", "1", CVAR_ARCHIVE_ND );
+	RI_Cvar_CheckRange( r_celWidth, "1", "5", CV_INTEGER );
 	ri.Cvar_SetDescription( r_fbo, "Use framebuffer objects, enables gamma correction in windowed mode and allows arbitrary video size and screenshot/video capture.\n Required for bloom, HDR rendering, anti-aliasing and greyscale effects." );
 	r_hdr = ri.Cvar_Get( "r_hdr", "0", CVAR_ARCHIVE | CVAR_LATCH );
 	ri.Cvar_SetDescription(r_hdr, "Enables high dynamic range frame buffer texture format. Requires \\r_fbo 1.\n -1: 4-bit, for testing purposes, heavy color banding, might not work on all systems\n  0: 8 bit, default, moderate color banding with multi-stage shaders\n  1: 16 bit, enhanced blending precision, no color banding, might decrease performance on AMD / Intel GPUs\n" );

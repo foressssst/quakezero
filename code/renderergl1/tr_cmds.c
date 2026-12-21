@@ -567,6 +567,14 @@ void RE_EndFrame( int *frontEndMsec, int *backEndMsec ) {
 	}
 	backEnd.throttle = qfalse;
 
+	#ifdef USE_FBO
+	// Allocate packed depth/stencil only on first use. Mask changes are live.
+	if ( fboEnabled && !fboCelReady && r_celOutline->integer ) {
+		R_SyncRenderThread();
+		if ( ARB_UpdatePrograms() )
+			QGL_InitFBO();
+	}
+#endif
 	if ( RI_Cvar_CheckGroup( CVG_RENDERER ) )
 	{
 		R_SyncRenderThread();

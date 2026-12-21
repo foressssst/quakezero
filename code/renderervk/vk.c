@@ -176,6 +176,7 @@ static PFN_vkEnumeratePhysicalDevices					qvkEnumeratePhysicalDevices;
 static PFN_vkGetDeviceProcAddr							qvkGetDeviceProcAddr;
 static PFN_vkGetPhysicalDeviceFeatures					qvkGetPhysicalDeviceFeatures;
 static PFN_vkGetPhysicalDeviceFormatProperties			qvkGetPhysicalDeviceFormatProperties;
+static PFN_vkGetPhysicalDeviceImageFormatProperties qvkGetPhysicalDeviceImageFormatProperties;
 static PFN_vkGetPhysicalDeviceMemoryProperties			qvkGetPhysicalDeviceMemoryProperties;
 static PFN_vkGetPhysicalDeviceProperties				qvkGetPhysicalDeviceProperties;
 static PFN_vkGetPhysicalDeviceQueueFamilyProperties		qvkGetPhysicalDeviceQueueFamilyProperties;
@@ -212,6 +213,7 @@ static PFN_vkCmdPipelineBarrier							qvkCmdPipelineBarrier;
 static PFN_vkCmdPushConstants							qvkCmdPushConstants;
 static PFN_vkCmdSetDepthBias							qvkCmdSetDepthBias;
 static PFN_vkCmdSetScissor								qvkCmdSetScissor;
+static PFN_vkCmdSetStencilReference qvkCmdSetStencilReference;
 static PFN_vkCmdSetViewport								qvkCmdSetViewport;
 static PFN_vkCreateBuffer								qvkCreateBuffer;
 static PFN_vkCreateCommandPool							qvkCreateCommandPool;
@@ -852,6 +854,14 @@ static void vk_create_swapchain( VkPhysicalDevice physical_device, VkDevice devi
 	}
 }
 
+typedef struct {
+	int bounds[4];
+	float projection[4];
+	float depthParams[4];
+} celView_t;
+
+enum { CEL_PROGRAM = 13 };
+
 static void vk_create_render_passes( void )
 {
 	VkAttachmentDescription attachments[3];
@@ -910,10 +920,10 @@ static void vk_create_render_passes( void )
 	attachments[1].format = depth_format;
 	attachments[1].samples = vkSamples;
 	attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-	attachments[1].stencilLoadOp = glConfig.stencilBits ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-	if ( vk_bloom_wanted() ) {
+	attachments[1].stencilLoadOp = (glConfig.stencilBits || vk.celSupported) ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+	if ( vk_bloom_wanted() || vk.celSupported ) {
 		attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-		attachments[1].stencilStoreOp = glConfig.stencilBits ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+		attachments[1].stencilStoreOp = (glConfig.stencilBits || vk.celSupported) ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
 	} else {
 		attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
 		attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
@@ -953,7 +963,7 @@ static void vk_create_render_passes( void )
 #else
 		attachments[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 #endif
-		if ( vk_bloom_wanted() ) {
+		if ( vk_bloom_wanted() || vk.celSupported ) {
 			attachments[2].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 		} else {
 			attachments[2].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
@@ -1014,8 +1024,45 @@ static void vk_create_render_passes( void )
 	deps[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
 	deps[1].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
 
+	if ( vk.celSupported ) {
+		// Adjacent depth samples cross tile boundaries. Synchronize the whole
+		// attachment on both sides of the read-only contour pass.
+		const VkPipelineStageFlags stages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+			VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT |
+			VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+		const VkAccessFlags access = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+			VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+			VK_ACCESS_SHADER_READ_BIT;
+		for ( i = 0; i < 2; ++i ) {
+			deps[i].srcStageMask = deps[i].dstStageMask = stages;
+			deps[i].srcAccessMask = deps[i].dstAccessMask = access;
+			deps[i].dependencyFlags = 0;
+		}
+	}
+
 	VK_CHECK( qvkCreateRenderPass( device, &desc, NULL, &vk.render_pass.main ) );
 	SET_OBJECT_NAME( vk.render_pass.main, "render pass - main", VK_DEBUG_REPORT_OBJECT_TYPE_RENDER_PASS_EXT );
+
+	if ( vk.celSupported ) {
+		// In a single-subpass render pass the resolve references need not
+		// match for compatibility. Only resolve after transparent geometry.
+		if ( vk.msaaActive ) {
+			subpass.pResolveAttachments = NULL;
+			VK_CHECK( qvkCreateRenderPass( device, &desc, NULL, &vk.render_pass.celOpaque ) );
+			subpass.pResolveAttachments = &colorResolveRef;
+		}
+		attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+		attachments[1].loadOp = attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+		if ( vk.msaaActive )
+			attachments[2].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+		VK_CHECK( qvkCreateRenderPass( device, &desc, NULL, &vk.render_pass.resume ) );
+		depthRef0.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+		subpass.pResolveAttachments = NULL;
+		VK_CHECK( qvkCreateRenderPass( device, &desc, NULL, &vk.render_pass.cel ) );
+		if ( vk.msaaActive )
+			subpass.pResolveAttachments = &colorResolveRef;
+		depthRef0.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+	}
 
 	if ( vk_bloom_wanted() ) {
 
@@ -1759,11 +1806,26 @@ static void create_instance( void )
 	}
 }
 
-static VkFormat get_depth_format( VkPhysicalDevice physical_device ) {
+static VkFormat get_depth_format( VkPhysicalDevice physical_device, qboolean allowCel ) {
 	VkFormatProperties props;
 	VkFormat formats[2];
 	int i;
 
+	vk.celSupported = qfalse;
+	if ( allowCel ) {
+		const VkFormatFeatureFlags needed = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT |
+			VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+		formats[0] = VK_FORMAT_D24_UNORM_S8_UINT;
+		formats[1] = VK_FORMAT_D32_SFLOAT_S8_UINT;
+		for ( i = 0; i < ARRAY_LEN( formats ); ++i ) {
+			qvkGetPhysicalDeviceFormatProperties( physical_device, formats[i], &props );
+			if ( (props.optimalTilingFeatures & needed) == needed ) {
+				vk.celSupported = qtrue;
+				return formats[i];
+			}
+		}
+		ri.Printf( PRINT_WARNING, "Vulkan contours disabled: no sampleable depth/stencil format.\n" );
+	}
 	if ( glConfig.stencilBits > 0 ) {
 		formats[0] = glConfig.depthBits == 16 ? VK_FORMAT_D16_UNORM_S8_UINT : VK_FORMAT_D24_UNORM_S8_UINT;
 		formats[1] = VK_FORMAT_D32_SFLOAT_S8_UINT;
@@ -1916,7 +1978,8 @@ static qboolean vk_select_surface_format( VkPhysicalDevice physical_device, VkSu
 
 static void setup_surface_formats( VkPhysicalDevice physical_device )
 {
-	vk.depth_format = get_depth_format( physical_device );
+	vk.celRequested = r_fbo->integer && r_celOutline->integer;
+	vk.depth_format = get_depth_format( physical_device, vk.celRequested );
 
 	vk.color_format = get_hdr_format( vk.base_format.format );
 
@@ -2350,6 +2413,7 @@ static void init_vulkan_library( void )
 		INIT_INSTANCE_FUNCTION( vkGetDeviceProcAddr )
 		INIT_INSTANCE_FUNCTION( vkGetPhysicalDeviceFeatures )
 		INIT_INSTANCE_FUNCTION( vkGetPhysicalDeviceFormatProperties )
+		INIT_INSTANCE_FUNCTION( vkGetPhysicalDeviceImageFormatProperties )
 		INIT_INSTANCE_FUNCTION( vkGetPhysicalDeviceMemoryProperties )
 		INIT_INSTANCE_FUNCTION( vkGetPhysicalDeviceProperties )
 		INIT_INSTANCE_FUNCTION( vkGetPhysicalDeviceQueueFamilyProperties )
@@ -2452,6 +2516,7 @@ static void init_vulkan_library( void )
 	INIT_DEVICE_FUNCTION(vkCmdPushConstants)
 	INIT_DEVICE_FUNCTION(vkCmdSetDepthBias)
 	INIT_DEVICE_FUNCTION(vkCmdSetScissor)
+	INIT_DEVICE_FUNCTION(vkCmdSetStencilReference)
 	INIT_DEVICE_FUNCTION(vkCmdSetViewport)
 	INIT_DEVICE_FUNCTION(vkCreateBuffer)
 	INIT_DEVICE_FUNCTION(vkCreateCommandPool)
@@ -2558,6 +2623,7 @@ static void deinit_instance_functions( void )
 	qvkGetDeviceProcAddr = NULL;
 	qvkGetPhysicalDeviceFeatures = NULL;
 	qvkGetPhysicalDeviceFormatProperties = NULL;
+	qvkGetPhysicalDeviceImageFormatProperties = NULL;
 	qvkGetPhysicalDeviceMemoryProperties = NULL;
 	qvkGetPhysicalDeviceProperties = NULL;
 	qvkGetPhysicalDeviceQueueFamilyProperties = NULL;
@@ -2598,6 +2664,7 @@ static void deinit_device_functions( void )
 	qvkCmdPushConstants							= NULL;
 	qvkCmdSetDepthBias							= NULL;
 	qvkCmdSetScissor							= NULL;
+	qvkCmdSetStencilReference = NULL;
 	qvkCmdSetViewport							= NULL;
 	qvkCreateBuffer								= NULL;
 	qvkCreateCommandPool						= NULL;
@@ -2883,6 +2950,13 @@ void vk_update_attachment_descriptors( void ) {
 		desc.dstSet = vk.color_descriptor_nearest;
 
 		qvkUpdateDescriptorSets( vk.device, 1, &desc, 0, NULL );
+		if ( vk.celDepthView ) {
+			info.imageView = vk.celDepthView;
+			info.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+			desc.dstSet = vk.celDescriptor;
+			qvkUpdateDescriptorSets( vk.device, 1, &desc, 0, NULL );
+			info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		}
 
 		sd.gl_mag_filter = sd.gl_min_filter = GL_LINEAR;
 		sd.max_lod_1_0 = qfalse;
@@ -2966,6 +3040,8 @@ void vk_init_descriptors( void )
 
 		VK_CHECK( qvkAllocateDescriptorSets( vk.device, &alloc, &vk.color_descriptor ) );
 		VK_CHECK( qvkAllocateDescriptorSets( vk.device, &alloc, &vk.color_descriptor_nearest ) );
+		// Reserve the slot for live toggles without rebuilding the pool.
+		VK_CHECK( qvkAllocateDescriptorSets( vk.device, &alloc, &vk.celDescriptor ) );
 
 		if ( vk_bloom_wanted() )
 		{
@@ -3172,6 +3248,7 @@ qboolean vk_alloc_vbo( const byte *vbo_data, int vbo_size )
 #endif
 
 #include "shaders/spirv/shader_data.c"
+#include "shaders/spirv/cel.h"
 #define SHADER_MODULE(name) SHADER_MODULE(name,sizeof(name))
 
 static void vk_create_shader_modules( void )
@@ -3609,6 +3686,8 @@ void vk_create_blur_pipeline( uint32_t index, uint32_t width, uint32_t height, q
 void vk_update_post_process_pipelines( void )
 {
 	if ( vk.fboActive ) {
+		if ( vk.celSupported && !vk.celPipeline )
+			vk_create_post_process_pipeline( CEL_PROGRAM, glConfig.vidWidth, glConfig.vidHeight );
 		vk_create_post_process_pipeline( 0, 0, 0 );
 		vk_create_post_process_pipeline( 8, 0, 0 );
 		if ( vk.capture.image ) {
@@ -3870,6 +3949,8 @@ static void create_depth_attachment( uint32_t width, uint32_t height, VkSampleCo
 	create_desc.samples = samples;
 	create_desc.tiling = VK_IMAGE_TILING_OPTIMAL;
 	create_desc.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+	if ( vk.celSupported && image == &vk.depth_image )
+		create_desc.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
 	if ( allowTransient ) {
 		create_desc.usage |= VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
 	}
@@ -3879,7 +3960,7 @@ static void create_depth_attachment( uint32_t width, uint32_t height, VkSampleCo
 	create_desc.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
 	image_aspect_flags = VK_IMAGE_ASPECT_DEPTH_BIT;
-	if ( glConfig.stencilBits > 0 )
+	if ( glConfig.stencilBits > 0 || vk.celSupported )
 		image_aspect_flags |= VK_IMAGE_ASPECT_STENCIL_BIT;
 
 	VK_CHECK( qvkCreateImage( vk.device, &create_desc, NULL, image ) );
@@ -3894,6 +3975,17 @@ static void vk_create_attachments( void )
 	uint32_t i;
 
 	vk_clear_attachment_pool();
+
+	if ( vk.celSupported ) {
+		VkImageFormatProperties limits;
+		VkResult result = qvkGetPhysicalDeviceImageFormatProperties( vk.physical_device, vk.depth_format,
+			VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+			VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 0, &limits );
+		if ( result != VK_SUCCESS || !(limits.sampleCounts & vkSamples) ) {
+			ri.Printf( PRINT_WARNING, "Vulkan contours disabled: depth sampling unavailable at %ix.\n", vkSamples );
+			vk.depth_format = get_depth_format( vk.physical_device, qfalse );
+		}
+	}
 
 	if ( vk.fboActive ) {
 
@@ -3932,7 +4024,7 @@ static void vk_create_attachments( void )
 
 		if ( vk.msaaActive ) {
 			create_color_attachment( glConfig.vidWidth, glConfig.vidHeight, vkSamples, vk.color_format,
-				VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &vk.msaa_image, &vk.msaa_image_view, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, qtrue );
+				VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &vk.msaa_image, &vk.msaa_image_view, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, !vk.celSupported );
 		}
 
 		usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
@@ -3941,9 +4033,18 @@ static void vk_create_attachments( void )
 	}
 
 	create_depth_attachment( glConfig.vidWidth, glConfig.vidHeight, vkSamples, &vk.depth_image, &vk.depth_image_view,
-		(vk.fboActive && vk_bloom_wanted()) ? qfalse : qtrue );
+		(vk.fboActive && (vk_bloom_wanted() || vk.celSupported)) ? qfalse : qtrue );
 
 	vk_alloc_attachments();
+	if ( vk.celSupported ) {
+		VkImageViewCreateInfo view = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
+		view.image = vk.depth_image;
+		view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+		view.format = vk.depth_format;
+		view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+		view.subresourceRange.levelCount = view.subresourceRange.layerCount = 1;
+		VK_CHECK( qvkCreateImageView( vk.device, &view, NULL, &vk.celDepthView ) );
+	}
 
 	for ( i = 0; i < vk.image_memory_count; i++ )
 	{
@@ -4614,7 +4715,8 @@ void vk_initialize( void )
 		uint32_t i, maxSets;
 
 		pool_size[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-		pool_size[0].descriptorCount = MAX_DRAWIMAGES + 1 + 1 + 1 + VK_NUM_BLOOM_PASSES * 2;
+		// Two color samplers, screen map, contour depth and the bloom chain.
+		pool_size[0].descriptorCount = MAX_DRAWIMAGES + 4 + ARRAY_LEN( vk.bloom_image_descriptor );
 
 		pool_size[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 		pool_size[1].descriptorCount = NUM_COMMAND_BUFFERS;
@@ -4704,6 +4806,9 @@ void vk_initialize( void )
 		desc.pPushConstantRanges = &push_range;
 
 		VK_CHECK( qvkCreatePipelineLayout( vk.device, &desc, NULL, &vk.pipeline_layout_bloom_gamma ) );
+		desc.setLayoutCount = 1;
+		push_range.size = sizeof( celView_t );
+		VK_CHECK( qvkCreatePipelineLayout( vk.device, &desc, NULL, &vk.celLayout ) );
 
 		SET_OBJECT_NAME( vk.pipeline_layout, "pipeline layout - main", VK_DEBUG_REPORT_OBJECT_TYPE_PIPELINE_LAYOUT_EXT );
 		SET_OBJECT_NAME( vk.pipeline_layout_post_process, "pipeline layout - post-processing", VK_DEBUG_REPORT_OBJECT_TYPE_PIPELINE_LAYOUT_EXT );
@@ -4783,6 +4888,8 @@ static void vk_destroy_attachments( void )
 		vk.msaa_image_view = VK_NULL_HANDLE;
 	}
 
+	qvkDestroyImageView( vk.device, vk.celDepthView, NULL );
+	vk.celDepthView = VK_NULL_HANDLE;
 	qvkDestroyImage( vk.device, vk.depth_image, NULL );
 	qvkDestroyImageView( vk.device, vk.depth_image_view, NULL );
 	vk.depth_image = VK_NULL_HANDLE;
@@ -4827,6 +4934,11 @@ static void vk_destroy_render_passes( void )
 {
 	uint32_t i;
 
+	qvkDestroyRenderPass( vk.device, vk.render_pass.cel, NULL );
+	qvkDestroyRenderPass( vk.device, vk.render_pass.celOpaque, NULL );
+	vk.render_pass.celOpaque = VK_NULL_HANDLE;
+	qvkDestroyRenderPass( vk.device, vk.render_pass.resume, NULL );
+	vk.render_pass.cel = vk.render_pass.resume = VK_NULL_HANDLE;
 	if ( vk.render_pass.main != VK_NULL_HANDLE ) {
 		qvkDestroyRenderPass( vk.device, vk.render_pass.main, NULL );
 		vk.render_pass.main = VK_NULL_HANDLE;
@@ -4916,6 +5028,8 @@ static void vk_destroy_pipelines( qboolean resetCounter )
 		vk.ql_bloom_capture_pipeline = VK_NULL_HANDLE;
 	}
 
+	qvkDestroyPipeline( vk.device, vk.celPipeline, NULL );
+	vk.celPipeline = VK_NULL_HANDLE;
 	if ( vk.gamma_pipeline ) {
 		qvkDestroyPipeline( vk.device, vk.gamma_pipeline, NULL );
 		vk.gamma_pipeline = VK_NULL_HANDLE;
@@ -4987,6 +5101,7 @@ void vk_shutdown( refShutdownCode_t code )
 	qvkDestroyPipelineLayout(vk.device, vk.pipeline_layout, NULL);
 	qvkDestroyPipelineLayout(vk.device, vk.pipeline_layout_storage, NULL);
 	qvkDestroyPipelineLayout(vk.device, vk.pipeline_layout_post_process, NULL);
+	qvkDestroyPipelineLayout(vk.device, vk.celLayout, NULL);
 	qvkDestroyPipelineLayout(vk.device, vk.pipeline_layout_blend, NULL);
 	qvkDestroyPipelineLayout(vk.device, vk.pipeline_layout_bloom_gamma, NULL);
 
@@ -5641,6 +5756,17 @@ void vk_create_post_process_pipeline( int program_index, uint32_t width, uint32_
 	int i;
 
 	switch ( program_index ) {
+		case CEL_PROGRAM:
+			pipeline = &vk.celPipeline;
+			fsmodule = vk.msaaActive ?
+				(SHADER_MODULE)( (const uint8_t *)cel_ms_spv, sizeof( cel_ms_spv ) ) :
+				(SHADER_MODULE)( (const uint8_t *)cel_spv, sizeof( cel_spv ) );
+			renderpass = vk.render_pass.cel;
+			layout = vk.celLayout;
+			samples = vkSamples;
+			pipeline_name = "cel contours";
+			blend = qfalse;
+			break;
 		case 1:
 			pipeline = &vk.bloom_extract_pipeline;
 			fsmodule = vk.modules.bloom_fs;
@@ -5896,7 +6022,7 @@ void vk_create_post_process_pipeline( int program_index, uint32_t width, uint32_
 	frag_spec_info.dataSize = sizeof( frag_spec_data );
 	frag_spec_info.pData = &frag_spec_data;
 
-	shader_stages[1].pSpecializationInfo = &frag_spec_info;
+	shader_stages[1].pSpecializationInfo = program_index == CEL_PROGRAM ? NULL : &frag_spec_info;
 
 	input_assembly_state.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
 	input_assembly_state.pNext = NULL;
@@ -5992,6 +6118,13 @@ void vk_create_post_process_pipeline( int program_index, uint32_t width, uint32_
 	depth_stencil_state.depthCompareOp = VK_COMPARE_OP_NEVER;
 	depth_stencil_state.depthBoundsTestEnable = VK_FALSE;
 	depth_stencil_state.stencilTestEnable = VK_FALSE;
+	if ( program_index == CEL_PROGRAM ) {
+		depth_stencil_state.stencilTestEnable = VK_TRUE;
+		depth_stencil_state.front.compareOp = VK_COMPARE_OP_EQUAL;
+		depth_stencil_state.front.compareMask = CEL_STENCIL_BIT;
+		depth_stencil_state.front.reference = CEL_STENCIL_BIT;
+		depth_stencil_state.back = depth_stencil_state.front;
+	}
 	depth_stencil_state.minDepthBounds = 0.0f;
 	depth_stencil_state.maxDepthBounds = 1.0f;
 
@@ -6026,6 +6159,8 @@ void vk_create_post_process_pipeline( int program_index, uint32_t width, uint32_
 
 	VK_CHECK( qvkCreateGraphicsPipelines( vk.device, VK_NULL_HANDLE, 1, &create_info, NULL, pipeline ) );
 
+	if ( program_index == CEL_PROGRAM )
+		qvkDestroyShaderModule( vk.device, fsmodule, NULL );
 	SET_OBJECT_NAME( *pipeline, pipeline_name, VK_DEBUG_REPORT_OBJECT_TYPE_PIPELINE_EXT );
 }
 
@@ -6228,7 +6363,8 @@ VkPipeline create_pipeline( const Vk_Pipeline_Def *def, renderPass_t renderPassI
 	VkPipelineColorBlendStateCreateInfo blend_state;
 	VkPipelineColorBlendAttachmentState attachment_blend_state;
 	VkPipelineDynamicStateCreateInfo dynamic_state;
-	VkDynamicState dynamic_state_array[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+	VkDynamicState dynamic_state_array[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR,
+		VK_DYNAMIC_STATE_STENCIL_REFERENCE };
 	VkGraphicsPipelineCreateInfo create_info;
 	VkPipeline pipeline;
 	VkPipelineShaderStageCreateInfo shader_stages[2];
@@ -6977,6 +7113,13 @@ VkPipeline create_pipeline( const Vk_Pipeline_Def *def, renderPass_t renderPassI
 
 		depth_stencil_state.back = depth_stencil_state.front;
 
+	} else if ( vk.celSupported && def->shadow_phase == SHADOW_DISABLED &&
+			depth_stencil_state.depthWriteEnable && depth_stencil_state.depthTestEnable ) {
+		depth_stencil_state.stencilTestEnable = VK_TRUE;
+		depth_stencil_state.front.compareOp = VK_COMPARE_OP_ALWAYS;
+		depth_stencil_state.front.passOp = VK_STENCIL_OP_REPLACE;
+		depth_stencil_state.front.writeMask = CEL_STENCIL_BIT;
+		depth_stencil_state.back = depth_stencil_state.front;
 	} else if (def->shadow_phase == SHADOW_FS_QUAD) {
 		depth_stencil_state.front.failOp = VK_STENCIL_OP_KEEP;
 		depth_stencil_state.front.passOp = VK_STENCIL_OP_KEEP;
@@ -7093,7 +7236,7 @@ VkPipeline create_pipeline( const Vk_Pipeline_Def *def, renderPass_t renderPassI
 	dynamic_state.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
 	dynamic_state.pNext = NULL;
 	dynamic_state.flags = 0;
-	dynamic_state.dynamicStateCount = ARRAY_LEN( dynamic_state_array );
+	dynamic_state.dynamicStateCount = depth_stencil_state.front.writeMask == CEL_STENCIL_BIT ? 3 : 2;
 	dynamic_state.pDynamicStates = dynamic_state_array;
 
 	create_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
@@ -7351,7 +7494,7 @@ void vk_clear_depth( qboolean clear_stencil ) {
 	attachment.clearValue.depthStencil.depth = 1.0f;
 #endif
 	attachment.clearValue.depthStencil.stencil = 0;
-	if ( clear_stencil && glConfig.stencilBits > 0 ) {
+	if ( (clear_stencil && glConfig.stencilBits > 0) || vk.celSupported ) {
 		attachment.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
 	} else {
 		attachment.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -7634,6 +7777,11 @@ void vk_bind_descriptor_sets( void )
 	vk.cmd->descriptor_set.start = ~0U;
 }
 
+static qboolean vk_marks_cel( const Vk_Pipeline_Def *def ) {
+	return ( (def->state_bits & GLS_DEPTHMASK_TRUE) || def->shader_type == TYPE_SIGNLE_TEXTURE_DF ) &&
+		!(def->state_bits & GLS_DEPTHTEST_DISABLE) && def->shadow_phase == SHADOW_DISABLED;
+}
+
 void vk_bind_pipeline( uint32_t pipeline ) {
 	VkPipeline vkpipe;
 
@@ -7642,8 +7790,16 @@ void vk_bind_pipeline( uint32_t pipeline ) {
 	if ( vkpipe != vk.cmd->last_pipeline ) {
 		qvkCmdBindPipeline( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vkpipe );
 		vk.cmd->last_pipeline = vkpipe;
+		// Static stencil state invalidates any preceding dynamic reference.
+		if ( vk.celSupported && !vk_marks_cel( &vk.pipelines[pipeline].def ) )
+			vk.cmd->lastCelReference = ~0U;
 	}
 
+	if ( vk.celSupported && vk.cmd->lastCelReference != vk.celReference &&
+			vk_marks_cel( &vk.pipelines[pipeline].def ) ) {
+		qvkCmdSetStencilReference( vk.cmd->command_buffer, VK_STENCIL_FACE_FRONT_AND_BACK, vk.celReference );
+		vk.cmd->lastCelReference = vk.celReference;
+	}
 	vk_world.dirty_depth_attachment |= ( vk.pipelines[ pipeline ].def.state_bits & GLS_DEPTHMASK_TRUE );
 }
 
@@ -7739,6 +7895,7 @@ static void vk_begin_render_pass( VkRenderPass renderPass, VkFramebuffer frameBu
 
 	qvkCmdBeginRenderPass( vk.cmd->command_buffer, &render_pass_begin_info, VK_SUBPASS_CONTENTS_INLINE );
 
+	vk.cmd->lastCelReference = ~0U;
 	vk.cmd->last_pipeline = VK_NULL_HANDLE;
 	vk.cmd->depth_range = DEPTH_RANGE_COUNT;
 }
@@ -7754,7 +7911,8 @@ void vk_begin_main_render_pass( void )
 
 	vk.renderScaleX = vk.renderScaleY = 1.0f;
 
-	vk_begin_render_pass( vk.render_pass.main, frameBuffer, qtrue, vk.renderWidth, vk.renderHeight );
+	vk_begin_render_pass( vk.celResolvePending ? vk.render_pass.celOpaque : vk.render_pass.main,
+		frameBuffer, qtrue, vk.renderWidth, vk.renderHeight );
 }
 
 void vk_begin_post_bloom_render_pass( void )
@@ -7816,12 +7974,76 @@ void vk_end_render_pass( void )
 
 }
 
+void vk_cel_outline( qboolean selected )
+{
+	const float *p = backEnd.viewParms.projectionMatrix;
+	VkFramebuffer fb = vk.framebuffers.main[vk.cmd->swapchain_image_index];
+	VkCommandBuffer cmd = vk.cmd->command_buffer;
+	VkRect2D rect;
+	celView_t params = { 0 };
+	uint32_t i;
+
+	vk.celReference = 0;
+	get_scissor_rect( &rect );
+	if ( !selected || !rect.extent.width || !rect.extent.height ) {
+		if ( vk.celResolvePending ) {
+			vk_end_render_pass();
+			vk_begin_render_pass( vk.render_pass.resume, fb, qfalse, vk.renderWidth, vk.renderHeight );
+			vk.celResolvePending = qfalse;
+		}
+		return;
+	}
+	vk.celResolvePending = qfalse;
+	params.bounds[0] = rect.offset.x;
+	params.bounds[1] = rect.offset.y;
+	params.bounds[2] = rect.offset.x + rect.extent.width;
+	params.bounds[3] = rect.offset.y + rect.extent.height;
+	params.projection[0] = 0.5f * rect.extent.width * p[0];
+	params.projection[1] = 0.5f * rect.extent.height * p[5];
+	params.projection[2] = rect.offset.x + 0.5f * rect.extent.width * (1.0f - p[8]);
+	params.projection[3] = rect.offset.y + 0.5f * rect.extent.height * (1.0f - p[9]);
+	params.depthParams[0] = r_celWidth->integer;
+#ifdef USE_REVERSED_DEPTH
+	params.depthParams[1] = 1.0f;
+	params.depthParams[2] = p[10];
+#else
+	params.depthParams[1] = -1.0f;
+	params.depthParams[2] = -p[10];
+#endif
+
+	vk_end_render_pass();
+	vk_begin_render_pass( vk.render_pass.cel, fb, qfalse, vk.renderWidth, vk.renderHeight );
+	qvkCmdBindPipeline( cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.celPipeline );
+	qvkCmdSetScissor( cmd, 0, 1, &rect );
+	qvkCmdBindDescriptorSets( cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.celLayout, 0, 1, &vk.celDescriptor, 0, NULL );
+	qvkCmdPushConstants( cmd, vk.celLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof( params ), &params );
+	qvkCmdDraw( cmd, 4, 1, 0, 0 );
+	vk_end_render_pass();
+	vk_begin_render_pass( vk.render_pass.resume, fb, qfalse, vk.renderWidth, vk.renderHeight );
+	if ( r_shadows->integer == 2 ) {
+		VkClearAttachment clear = { VK_IMAGE_ASPECT_STENCIL_BIT };
+		VkClearRect area = { rect, 0, 1 };
+		qvkCmdClearAttachments( cmd, 1, &clear, 1, &area );
+	}
+
+	// Restore the scene layout before the next batch reuses cached bindings.
+	vk.cmd->scissor_rect = rect;
+	vk_update_mvp( NULL );
+	for ( i = 0; i < MIN( VK_DESC_COUNT, vk.maxBoundDescriptorSets ); ++i ) {
+		if ( vk.cmd->descriptor_set.current[i] )
+			qvkCmdBindDescriptorSets( cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline_layout,
+				i, 1, &vk.cmd->descriptor_set.current[i], i == VK_DESC_UNIFORM ? 1 : 0,
+				vk.cmd->descriptor_set.offset );
+	}
+}
+
 static qboolean vk_find_screenmap_drawsurfs( void )
 {
 	const void *curCmd = &backEndData->commands.cmds;
 	const drawBufferCommand_t *db_cmd;
 	const drawSurfsCommand_t *ds_cmd;
 
+	vk.celResolvePending = qfalse;
 	for ( ;; ) {
 		curCmd = PADP( curCmd, sizeof(void *) );
 		switch ( *(const int *)curCmd ) {
@@ -7831,6 +8053,11 @@ static qboolean vk_find_screenmap_drawsurfs( void )
 				break;
 			case RC_DRAW_SURFS:
 				ds_cmd = (const drawSurfsCommand_t *)curCmd;
+				// Only defer the initial resolve when the first view is
+				// guaranteed to reach vk_cel_outline, even with no matches.
+				vk.celResolvePending = vk.render_pass.celOpaque && vk.celPipeline && vk.celMask &&
+					!ds_cmd->refdef.needScreenMap && !(ds_cmd->refdef.rdflags & RDF_NOWORLDMODEL) &&
+					ds_cmd->viewParms.portalView == PV_NONE;
 				return ds_cmd->refdef.needScreenMap;
 			default:
 				return qfalse;
@@ -7908,6 +8135,23 @@ void vk_begin_frame( void )
 
 	if ( vk.swapchainPending && !RI_CL_IsMinimized() ) {
 		vk_restart_swapchain( __func__, VK_SUCCESS );
+	}
+
+	// Only crossing zero changes the depth format and stencil pipeline state.
+	vk.celMask = vk.fboActive ? r_celOutline->integer : 0;
+	if ( vk.fboActive && vk.celRequested != (vk.celMask != 0) && !vk.swapchainPending && !RI_CL_IsMinimized() ) {
+		vk_wait_idle();
+		vk_destroy_pipelines( qfalse );
+		vk_destroy_framebuffers();
+		vk_destroy_render_passes();
+		vk_destroy_attachments();
+		vk.celRequested = vk.celMask != 0;
+		vk.depth_format = get_depth_format( vk.physical_device, vk.celRequested );
+		vk_create_attachments();
+		vk_create_render_passes();
+		vk_create_framebuffers();
+		vk_update_attachment_descriptors();
+		vk_update_post_process_pipelines();
 	}
 
 	if ( !RI_CL_IsMinimized() && !vk.swapchainPending && !vk.cmd->swapchain_image_acquired ) {

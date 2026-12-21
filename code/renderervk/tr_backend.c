@@ -20,6 +20,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "tr_local.h"
+#include "../renderercommon/tr_cel.h"
 
 backEndData_t	*backEndData;
 backEndData_t	*backEndDatas[SMP_FRAMES];
@@ -515,7 +516,11 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	float			oldShaderSort;
 #endif
 	double			originalTime;
+	qboolean selected = qfalse;
+	qboolean cel = vk.celPipeline && vk.celMask && vk.renderPassIndex == RENDER_PASS_MAIN &&
+		!(backEnd.refdef.rdflags & RDF_NOWORLDMODEL) && backEnd.viewParms.portalView == PV_NONE;
 
+	vk.celReference = 0;
 	originalTime = backEnd.refdef.floatTime;
 
 	oldEntityNum = -1;
@@ -534,6 +539,7 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	backEnd.pc.c_surfaces += numDrawSurfs;
 
 	for (i = 0, drawSurf = drawSurfs ; i < numDrawSurfs ; i++, drawSurf++) {
+		uint32_t reference;
 		if ( drawSurf->sort == oldSort ) {
 			rb_surfaceTable[ *drawSurf->surface ]( drawSurf->surface );
 			continue;
@@ -545,7 +551,8 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 			continue;
 		}
 #endif
-		if ( ( (oldSort ^ drawSurf->sort ) & ~QSORT_REFENTITYNUM_MASK ) || !shader->entityMergable ) {
+		reference = cel && shader->sort < SS_FOG ? RB_CelTag( entityNum, vk.celMask ) : 0;
+		if ( reference != vk.celReference || ( (oldSort ^ drawSurf->sort ) & ~QSORT_REFENTITYNUM_MASK ) || !shader->entityMergable ) {
 				RB_EndSurface();
 #ifdef USE_PMLIGHT
 			#define INSERT_POINT SS_FOG
@@ -565,6 +572,14 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 			}
 			oldShaderSort = shader->sort;
 #endif
+			if ( cel && shader->sort >= SS_FOG ) {
+				vk_cel_outline( selected );
+				cel = qfalse;
+				oldEntityNum = -1;
+			}
+			vk.celReference = reference;
+			if ( reference )
+				selected = qtrue;
 			RB_BeginSurface( shader, fogNum );
 			oldShader = shader;
 		}
@@ -670,6 +685,13 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 
 	if ( oldShader != NULL ) {
 		RB_EndSurface();
+	}
+	if ( cel ) {
+#ifdef USE_PMLIGHT
+		if ( backEnd.refdef.numLitSurfs )
+			RB_LightingPass();
+#endif
+		vk_cel_outline( selected );
 	}
 
 	backEnd.refdef.floatTime = originalTime;
