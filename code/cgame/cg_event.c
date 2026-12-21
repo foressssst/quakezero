@@ -116,7 +116,7 @@ static void CG_ObitStripColors(char *s) {
 
 static void CG_AddObituary(const char *victimName, const char *attackerName,
                             int victimTeam, int attackerTeam,
-                            int hasAttacker, qhandle_t weaponIcon) {
+                            int hasAttacker, qhandle_t weaponIcon, int mod) {
     int idx;
     int rowSize;
     qboolean dropped = qfalse;
@@ -137,6 +137,7 @@ static void CG_AddObituary(const char *victimName, const char *attackerName,
     Q_strncpyz(cg.obituaries[idx].victimName, victimName, sizeof(cg.obituaries[idx].victimName));
     Q_strncpyz(cg.obituaries[idx].attackerName, attackerName, sizeof(cg.obituaries[idx].attackerName));
     cg.obituaries[idx].hasAttacker = hasAttacker;
+    cg.obituaries[idx].directHit = (mod == MOD_ROCKET || mod == MOD_GRENADE || mod == MOD_BFG);
     cg.obituaries[idx].victimTeam = victimTeam;
     cg.obituaries[idx].attackerTeam = attackerTeam;
     cg.obituaries[idx].weaponIcon = weaponIcon;
@@ -205,7 +206,7 @@ void CG_AddGameEvent(int clientNum, qhandle_t icon, const char* what) {
     if (!ch_gameEvents.integer || clientNum < 0 || clientNum >= MAX_CLIENTS || !icon) {
         return;
     }
-    CG_AddObituary(what, cgs.clientinfo[clientNum].name, TEAM_FREE, cgs.clientinfo[clientNum].team, 1, icon);
+    CG_AddObituary(what, cgs.clientinfo[clientNum].name, TEAM_FREE, cgs.clientinfo[clientNum].team, 1, icon, MOD_UNKNOWN);
 }
 
 static qboolean CG_Watching(void) {
@@ -267,11 +268,11 @@ static void CG_Obituary(entityState_t* ent) {
     if (attacker >= 0 && attacker < MAX_CLIENTS && attacker != target) {
         attackerTeam = cgs.clientinfo[attacker].team;
         CG_AddObituary(cgs.clientinfo[target].name, cgs.clientinfo[attacker].name,
-                       victimTeam, attackerTeam, 1, weaponIcon);
+                       victimTeam, attackerTeam, 1, weaponIcon, mod);
         CG_SpecFollowKiller(attacker);
     } else {
         CG_AddObituary(cgs.clientinfo[target].name, "",
-                       victimTeam, 0, 0, weaponIcon);
+                       victimTeam, 0, 0, weaponIcon, mod);
     }
     ci = &cgs.clientinfo[target];
 

@@ -826,6 +826,7 @@ typedef struct {
         char        attackerName[40];
         int         attackerTeam;
         int         hasAttacker;
+        qboolean    directHit;
         qhandle_t   weaponIcon;
     } obituaries[MAX_OBITUARIES];
 
@@ -885,6 +886,7 @@ typedef struct {
     qhandle_t charsetPropGlow;
     qhandle_t charsetPropB;
     qhandle_t whiteShader;
+    qhandle_t obituaryDirectHit;
     qhandle_t modifiedShader;
 
     qhandle_t loadingbackShader;
@@ -1808,6 +1810,7 @@ extern vmCvar_t cg_raceBeep;
 extern vmCvar_t cg_useItemMessage;
 extern vmCvar_t cg_useItemWarning;
 extern vmCvar_t cg_obituaryRowSize;
+extern vmCvar_t cg_obituaryDirectHit;
 extern vmCvar_t s_announcerVolume;
 extern vmCvar_t s_killBeepVolume;
 extern vmCvar_t s_playSoundVolume;

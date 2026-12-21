@@ -3200,6 +3200,21 @@ static void CG_DrawPlayerObit(rectDef_t *rect, float scale) {
 
                 CG_AdjustFrom640(&x, &iconH, &w, &h);
                 trap_R_DrawStretchPic(x, iconH, w, h, 0, 0, 1, 1, cg.obituaries[i].weaponIcon);
+                if (cg_obituaryDirectHit.integer && cg.obituaries[i].directHit && cgs.media.obituaryDirectHit) {
+                    static const int offsets[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+                    vec4_t outline = {0, 0, 0, 0};
+                    int j;
+
+                    // Coordinates are already in screen pixels. Keep the outline one pixel wide.
+                    outline[3] = obitColor[3];
+                    trap_R_SetColor(outline);
+                    for (j = 0; j < 4; j++) {
+                        trap_R_DrawStretchPic(x + offsets[j][0], iconH + offsets[j][1], w, h,
+                                              0, 0, 1, 1, cgs.media.obituaryDirectHit);
+                    }
+                    trap_R_SetColor(obitColor);
+                    trap_R_DrawStretchPic(x, iconH, w, h, 0, 0, 1, 1, cgs.media.obituaryDirectHit);
+                }
             }
             trap_R_SetColor(NULL);
         }
