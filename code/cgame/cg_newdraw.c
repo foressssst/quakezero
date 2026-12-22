@@ -3101,6 +3101,7 @@ static const float *CG_ObitTeamColor(int team) {
 #define OBIT_ICON_SCALE 1.3f
 #define OBIT_ICON_GAP 0.7f
 #define OBIT_BAND_ALPHA 0.45f
+#define OBIT_BORDER_ALPHA 0.75f
 
 static void CG_DrawPlayerObit(rectDef_t *rect, float scale) {
     static vec4_t obitColor;
@@ -3177,10 +3178,15 @@ static void CG_DrawPlayerObit(rectDef_t *rect, float scale) {
 
         {
             vec4_t band = {0.0f, 0.0f, 0.0f, 0.0f};
-            float rowW = attackerW + gapX + iconSize + gapX + victimW;
+            float bandW = attackerW + gapX + iconSize + gapX + victimW + 2.0f * padX;
 
             band[3] = obitColor[3] * OBIT_BAND_ALPHA;
-            CG_FillRect(left - padX, bandTop, rowW + 2.0f * padX, bandH, band);
+            CG_FillRect(left - padX, bandTop, bandW, bandH, band);
+            if (cg_obituaryHighlight.integer && cg.obituaries[i].localEvent) {
+                vec4_t border = {1.0f, 0.0f, 0.0f, 1.0f};
+                border[3] = obitColor[3] * OBIT_BORDER_ALPHA;
+                CG_DrawRect(left - padX, bandTop, bandW, bandH, 1.0f, border);
+            }
         }
 
         if (cg.obituaries[i].hasAttacker == 1) {
@@ -3200,6 +3206,20 @@ static void CG_DrawPlayerObit(rectDef_t *rect, float scale) {
 
                 CG_AdjustFrom640(&x, &iconH, &w, &h);
                 trap_R_DrawStretchPic(x, iconH, w, h, 0, 0, 1, 1, cg.obituaries[i].weaponIcon);
+                if (cg_obituaryDirectHit.integer && cg.obituaries[i].directHit && cgs.media.obituaryDirectHit) {
+                    static const int offsets[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+                    vec4_t outline = {0, 0, 0, 0};
+                    int j;
+
+                    outline[3] = obitColor[3];
+                    trap_R_SetColor(outline);
+                    for (j = 0; j < 4; j++) {
+                        trap_R_DrawStretchPic(x + offsets[j][0], iconH + offsets[j][1], w, h,
+                                              0, 0, 1, 1, cgs.media.obituaryDirectHit);
+                    }
+                    trap_R_SetColor(obitColor);
+                    trap_R_DrawStretchPic(x, iconH, w, h, 0, 0, 1, 1, cgs.media.obituaryDirectHit);
+                }
             }
             trap_R_SetColor(NULL);
         }

@@ -250,6 +250,8 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_HUD, "Frag Message", "cg_drawfragmessages", ST_BOOL, 0.0f, 0.0f, 0.0f, NULL, 0, "Display large center print text upon earning a frag.", 1},
     {ST_TAB_HUD, "Power-up Indicators", "cg_poweruppois", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_cg_poweruppois, 3, "Markers over the power-ups. Through Walls shows a marker only while the power-up is out of sight; Always On shows it all the time.", 1},
     {ST_TAB_HUD, "Game Events in Kill Feed", "ch_gameevents", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "The kill feed also shows flag takes and captures, and, while you spectate, what the players pick up.", 1},
+    {ST_TAB_HUD, "Direct Hits in Kill Feed", "cg_obituaryDirectHit", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Mark direct rocket, grenade and BFG hits with an arrow over the weapon icon.", 1},
+    {ST_TAB_HUD, "Highlight Your Kills", "cg_obituaryHighlight", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Draw a red border around your own kills and deaths in the kill feed.", 1},
     {ST_TAB_HUD, "Animated Chat", "ch_animatescroll", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Chat lines, item pickups and the name under your crosshair fade and slide in and out instead of popping.", 1},
     {ST_TAB_HUD, "Chat Lines", "ch_chatlines", ST_RANGE, 1.0f, 10.0f, 1.0f, NULL, 0, NULL, 1},
     {ST_TAB_HUD, "Animated Medals", "ch_animaterewardicons", ST_SELECT, 0.0f, 2.0f, 0.0f, stOpts_ch_animaterewardicons, 3, "How a medal animates when you earn one: still, played once, or looped.", 1},
