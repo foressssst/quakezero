@@ -3184,7 +3184,7 @@ static qboolean CG_DrawScoreboard(void) {
 		for (i = 2; i < (int)ARRAY_LEN(cg_endScoreboards); i++) {
 			Menus_CloseByName(cg_endScoreboards[i]);
 		}
-		if (!cg.showJoinMenu) {
+		if (!cg.showJoinMenu && !CG_HudEdit_Active()) {
 			trap_Key_SetCatcher(trap_Key_GetCatcher() & ~KEYCATCH_CGAME);
 		}
 	}
