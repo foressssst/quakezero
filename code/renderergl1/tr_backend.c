@@ -20,6 +20,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "tr_local.h"
+#include "../renderercommon/tr_cel.h"
 
 backEndData_t	*backEndData;
 backEndData_t	*backEndDatas[SMP_FRAMES];
@@ -166,6 +167,8 @@ void GL_TexEnv( GLint env )
 	}
 }
 
+static qboolean celWriting;
+
 void GL_State( unsigned stateBits )
 {
 	unsigned diff = stateBits ^ glState.glStateBits;
@@ -269,6 +272,8 @@ void GL_State( unsigned stateBits )
 
 	if ( diff & GLS_DEPTHMASK_TRUE )
 	{
+		if ( celWriting )
+			qglStencilMask( (stateBits & GLS_DEPTHMASK_TRUE) ? CEL_STENCIL_BIT : 0 );
 		if ( stateBits & GLS_DEPTHMASK_TRUE )
 		{
 			qglDepthMask( GL_TRUE );
@@ -440,7 +445,7 @@ static void RB_BeginDrawingView( void ) {
 
 	clearBits = GL_DEPTH_BUFFER_BIT;
 
-	if ( r_shadows->integer == 2 )
+	if ( r_shadows->integer == 2 || ( fboEnabled && r_celOutline->integer ) )
 	{
 		clearBits |= GL_STENCIL_BUFFER_BIT;
 	}
@@ -472,6 +477,22 @@ static void RB_BeginDrawingView( void ) {
 static void RB_LightingPass( void );
 #endif
 
+static void RB_FinishCelOutlines( void ) {
+	if ( !celWriting )
+		return;
+#ifdef USE_VBO
+	VBO_UnBind();
+#endif
+	celWriting = qfalse;
+	qglDisable( GL_STENCIL_TEST );
+	qglStencilMask( 0xff );
+	qglStencilOp( GL_KEEP, GL_KEEP, GL_KEEP );
+	FBO_CelOutline();
+	// Shadow volumes are sorted later and need a clean stencil buffer.
+	if ( r_shadows->integer == 2 )
+		qglClear( GL_STENCIL_BUFFER_BIT );
+}
+
 static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	shader_t		*shader, *oldShader;
 	int				fogNum;
@@ -485,6 +506,9 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	float			oldShaderSort;
 #endif
 	double			originalTime;
+	int celTag = 0;
+	int mask = fboEnabled && fboCelReady && !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL) &&
+		backEnd.viewParms.portalView == PV_NONE ? r_celOutline->integer : 0;
 
 	originalTime = backEnd.refdef.floatTime;
 
@@ -502,14 +526,16 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	backEnd.pc.c_surfaces += numDrawSurfs;
 
 	for (i = 0, drawSurf = drawSurfs ; i < numDrawSurfs ; i++, drawSurf++) {
+		int tag;
 		if ( drawSurf->sort == oldSort ) {
 			rb_surfaceTable[ *drawSurf->surface ]( drawSurf->surface );
 			continue;
 		}
 
 		R_DecomposeSort( drawSurf->sort, &entityNum, &shader, &fogNum, &dlighted );
+		tag = mask && shader->sort < SS_FOG ? RB_CelTag( entityNum, mask ) : 0;
 
-		if ( ( (oldSort ^ drawSurf->sort ) & ~QSORT_REFENTITYNUM_MASK ) || !shader->entityMergable ) {
+		if ( tag != celTag || ( (oldSort ^ drawSurf->sort ) & ~QSORT_REFENTITYNUM_MASK ) || !shader->entityMergable ) {
 			if ( oldShader != NULL ) {
 				RB_EndSurface();
 			}
@@ -527,6 +553,21 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 			}
 			oldShaderSort = shader->sort;
 #endif
+			// Composite lit solid geometry before fog, particles and additive effects.
+			if ( mask && shader->sort >= SS_FOG ) {
+				RB_FinishCelOutlines();
+				mask = 0;
+			}
+			// A cleared stencil already represents unselected geometry.
+			if ( tag && !celWriting ) {
+				celWriting = qtrue;
+				qglEnable( GL_STENCIL_TEST );
+				qglStencilOp( GL_KEEP, GL_KEEP, GL_REPLACE );
+				qglStencilMask( (glState.glStateBits & GLS_DEPTHMASK_TRUE) ? CEL_STENCIL_BIT : 0 );
+			}
+			if ( celWriting && tag != celTag )
+				qglStencilFunc( GL_ALWAYS, tag, CEL_STENCIL_BIT );
+			celTag = tag;
 			RB_BeginSurface( shader, fogNum );
 			oldShader = shader;
 		}
@@ -631,6 +672,14 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	qglLoadMatrixf( backEnd.viewParms.world.modelMatrix );
 	if ( depthRange ) {
 		qglDepthRange(0, 1);
+	}
+	if ( mask ) {
+		// No translucent batch triggered the normal insertion point.
+#ifdef USE_PMLIGHT
+		if ( backEnd.refdef.numLitSurfs )
+			RB_LightingPass();
+#endif
+		RB_FinishCelOutlines();
 	}
 }
 

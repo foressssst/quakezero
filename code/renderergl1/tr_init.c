@@ -87,6 +87,8 @@ cvar_t	*r_vbo;
 
 #ifdef USE_FBO
 cvar_t	*r_fbo;
+cvar_t *r_celOutline, *r_celWidth;
+void (APIENTRY *qglTextureBarrier)(void);
 cvar_t	*r_hdr;
 cvar_t	*r_bloom;
 cvar_t	*r_bloom_threshold;
@@ -248,6 +250,7 @@ static void R_ClearSymbols( sym_t *syms, int count )
 
 static void R_ClearSymTables( void )
 {
+	qglTextureBarrier = NULL;
 	R_ClearSymbols( core_procs, ARRAY_LEN( core_procs ) );
 	R_ClearSymbols( ext_procs, ARRAY_LEN( ext_procs ) );
 	R_ClearSymbols( arb_procs, ARRAY_LEN( arb_procs ) );
@@ -558,6 +561,10 @@ static void R_InitExtensions( void )
 #ifdef USE_FBO
 	if ( R_HaveExtension( "GL_EXT_framebuffer_object" ) && R_HaveExtension( "GL_EXT_framebuffer_blit" ) )
 	{
+		if ( gl_version >= 45 || R_HaveExtension( "GL_ARB_texture_barrier" ) )
+			qglTextureBarrier = GLimp_GetProcAddress( "glTextureBarrier" );
+		else if ( R_HaveExtension( "GL_NV_texture_barrier" ) )
+			qglTextureBarrier = GLimp_GetProcAddress( "glTextureBarrierNV" );
 		err = R_ResolveSymbols( fbo_procs, ARRAY_LEN( fbo_procs ) );
 		if ( err )
 		{
@@ -1629,6 +1636,13 @@ static void R_Register( void )
 #ifdef USE_FBO
 	r_fbo = ri.Cvar_Get( "r_fbo", "1", CVAR_ARCHIVE_ND | CVAR_LATCH );
 	ri.Cvar_SetDescription( r_fbo, "Use framebuffer objects, enables gamma correction in windowed mode and allows arbitrary video size and screenshot/video capture.\n Required for bloom, HDR rendering, anti-aliasing and greyscale effects.\n OpenGL 3.0+ required." );
+
+	r_celOutline = ri.Cvar_Get( "r_celOutline", "0", CVAR_ARCHIVE_ND );
+	RI_Cvar_CheckRange( r_celOutline, "0", "7", CV_INTEGER );
+	ri.Cvar_SetDescription( r_celOutline, "Contour mask (requires r_fbo 1). Add 1 for map, 2 for objects, 4 for players. 0 disables contours." );
+	r_celWidth = ri.Cvar_Get( "r_celWidth", "1", CVAR_ARCHIVE_ND );
+	RI_Cvar_CheckRange( r_celWidth, "1", "5", CV_INTEGER );
+	ri.Cvar_SetDescription( r_celWidth, "Contour sampling radius in render pixels." );
 
 	r_ext_supersample = ri.Cvar_Get( "r_ext_supersample", "0", CVAR_ARCHIVE_ND | CVAR_LATCH );
 	RI_Cvar_CheckRange( r_ext_supersample, "0", "1", CV_INTEGER );

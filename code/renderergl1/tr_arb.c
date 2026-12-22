@@ -49,6 +49,12 @@ typedef struct frameBuffer_s {
 
 #ifdef USE_FBO
 static GLuint commonDepthStencil;
+static GLuint celDepth;
+qboolean fboCelReady;
+
+static qboolean FBO_HasStencil( void ) {
+	return glConfig.stencilBits || fboCelReady;
+}
 
 static frameBuffer_t frameBufferMS;
 static frameBuffer_t frameBuffers[ FBO_COUNT ];
@@ -913,6 +919,115 @@ qboolean ARB_CompileProgram( programType ptype, const char *text, GLuint program
 	return qtrue;
 }
 
+#ifdef USE_FBO
+// In a horizontal or vertical section, reciprocal depth q is affine in
+// ray coordinate u. The other ray coordinate v sets the length of the
+// section's depth axis, giving the normal (s, (q - u*s) / sqrt(1 + v*v)).
+// Compare the two one-sided normals per axis, independent of camera distance.
+static const char celFP[] =
+	"!!ARBfp1.0\n"
+	"PARAM stepUV = program.local[0];\n"
+	"PARAM proj = program.local[1];\n"
+	"PARAM ray = program.local[2];\n"
+	"PARAM bounds = program.local[3];\n"
+	"TEMP margin, inner;\n"
+	"TEMP uv, center, left, right, up, down, edge, a, b, na, nb, len;\n"
+	"TEX center, fragment.texcoord[0], texture[0], 2D;\n"
+	"ADD uv, fragment.texcoord[0], stepUV.xzzz;\n"
+	"TEX right, uv, texture[0], 2D;\n"
+	"SUB uv, fragment.texcoord[0], stepUV.xzzz;\n"
+	"TEX left, uv, texture[0], 2D;\n"
+	"ADD uv, fragment.texcoord[0], stepUV.zyzz;\n"
+	"TEX up, uv, texture[0], 2D;\n"
+	"SUB uv, fragment.texcoord[0], stepUV.zyzz;\n"
+	"TEX down, uv, texture[0], 2D;\n"
+	"MOV left.y, down.x;\n"
+	"MOV right.y, up.x;\n"
+	"SUB a.xy, left, center.x;\n"
+	"SUB b.xy, center.x, right;\n"
+	"MOV inner.xy, a;\n"
+	"MOV inner.zw, b.xyxy;\n"
+	"SUB center.z, proj.z, center.x;\n"
+	"MAX center.z, center.z, 0.000001;\n"
+	"SUB edge.xy, a, b;\n"
+	"RCP center.w, center.z;\n"
+	"MUL edge.xy, edge, center.w;\n"
+	// Even the maximum angular response cannot pass the weight test below
+	// when both second differences are smaller than 1e-6 / 4.
+	"ABS uv.xy, edge;\n"
+	"MAX uv.x, uv.x, uv.y;\n"
+	"SUB uv, uv.x, 0.00000025;\n"
+	"KIL uv;\n"
+	// Estimate each slope outside the pixel containing the crease. At a
+	// subpixel crossing, the inner differences mix both faces of the corner.
+	"ADD uv, stepUV, stepUV;\n"
+	"ADD na, fragment.texcoord[0], uv.xzzz;\n"
+	"SUB nb, fragment.texcoord[0], uv.xzzz;\n"
+	"TEX a, nb, texture[0], 2D;\n"
+	"TEX b, na, texture[0], 2D;\n"
+	"ADD na, fragment.texcoord[0], uv.zyzz;\n"
+	"SUB nb, fragment.texcoord[0], uv.zyzz;\n"
+	"TEX down, nb, texture[0], 2D;\n"
+	"TEX up, na, texture[0], 2D;\n"
+	"MOV a.y, down.x;\n"
+	"MOV b.y, up.x;\n"
+	"SUB a.xy, a, left;\n"
+	"SUB b.xy, right, b;\n"
+	// At a viewport boundary use the inner slope on the missing side.
+	// Discard only the axis lacking an inner pair, never the entire strip.
+	"SUB margin.xy, fragment.position, bounds;\n"
+	"SUB margin.zw, bounds, fragment.position.xyxy;\n"
+	"SUB margin, margin, stepUV.w;\n"
+	"CMP a.xy, margin, inner, a;\n"
+	"CMP b.xy, margin.zwzw, inner.zwzw, b;\n"
+	"MIN margin.xy, margin, margin.zwzw;\n"
+	"MAD margin.xy, stepUV.w, 0.5, margin;\n"
+	// Weight by the fraction of the slope change at the center sample.
+	"SUB len.xy, a, b;\n"
+	"MUL len.xy, len, center.w;\n"
+	"ABS len.xy, len;\n"
+	"MAX len.xy, len, 0.000001;\n"
+	"RCP len.x, len.x;\n"
+	"RCP len.y, len.y;\n"
+	"ABS left.xy, edge;\n"
+	"MUL_SAT left.xy, left, len;\n"
+	"ADD_SAT left.xy, left, left;\n"
+	"MAD uv.xy, fragment.position, ray, ray.zwzw;\n"
+	"MUL a.xy, a, proj;\n"
+	"MUL b.xy, b, proj;\n"
+	"MAD na.xy, -uv, a, center.z;\n"
+	"MAD nb.xy, -uv, b, center.z;\n"
+	"MAD uv.xy, uv.yxyx, uv.yxyx, 1.0;\n"
+	// Scale both normals by sqrt(1 + v*v) before the dot product.
+	// The common factor cancels, avoiding two inverse square roots.
+	"MUL inner.xy, a, uv;\n"
+	"MUL inner.zw, b.xyxy, uv.xyxy;\n"
+	"MUL len.xy, inner, a;\n"
+	"MAD len.xy, na, na, len;\n"
+	"MUL len.zw, inner, b.xyxy;\n"
+	"MAD len.zw, nb.xyxy, nb.xyxy, len;\n"
+	"MUL len.xy, len, len.zwzw;\n"
+	"RSQ len.x, len.x;\n"
+	"RSQ len.y, len.y;\n"
+	"MUL uv.xy, inner, b;\n"
+	"MAD uv.xy, na, nb, uv;\n"
+	"MUL uv.xy, uv, len;\n"
+	// Fade in between ~32 and 53 degrees. Preserve depth silhouettes on
+	// the nearer side only so excluded objects don't leave a background halo.
+	"MAD_SAT uv.xy, uv, -4.0, 3.4;\n"
+	"MUL uv.xy, uv, left;\n"
+	"MAD_SAT len.xy, edge, 25.0, -0.5;\n"
+	"MAX uv.xy, uv, len;\n"
+	"ADD edge.xy, edge, 0.02;\n"
+	"CMP edge.xy, edge, 0.0, uv;\n"
+	"CMP edge.xy, margin, 0.0, edge;\n"
+	"MAX edge.x, edge.x, edge.y;\n"
+	"SUB edge, edge.x, 0.5;\n"
+	"KIL edge;\n"
+	"MOV result.color, {0.0, 0.0, 0.0, 1.0};\n"
+	"END\n";
+#endif
+
 qboolean ARB_UpdatePrograms( void )
 {
 #ifdef USE_PMLIGHT
@@ -957,6 +1072,9 @@ qboolean ARB_UpdatePrograms( void )
 		return qfalse;
 
 #ifdef USE_FBO
+	if ( (fboCelReady || r_celOutline->integer) && !ARB_CompileProgram( Fragment, celFP, programs[ CEL_FRAGMENT ] ) )
+		return qfalse;
+
 	if ( !ARB_CompileProgram( Fragment, va( gammaFP, ARB_BuildGreyscaleProgram( buf ) ), programs[ GAMMA_FRAGMENT ] ) )
 		return qfalse;
 
@@ -1027,7 +1145,7 @@ void FBO_Clean( frameBuffer_t *fb )
 					fb->depthStencil = 0;
 				}
 #else
-				if ( glConfig.stencilBits == 0 )
+				if ( !FBO_HasStencil() )
 					qglFramebufferTexture2D( GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0 );
 				else
 					qglFramebufferTexture2D( GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0 );
@@ -1059,6 +1177,10 @@ static void FBO_CleanBloom( void )
 
 static void FBO_CleanDepth( void )
 {
+	if ( celDepth ) {
+		qglDeleteTextures( 1, &celDepth );
+		celDepth = 0;
+	}
 #ifdef COMMON_DEPTH_STENCIL
 	if ( commonDepthStencil )
 	{
@@ -1079,7 +1201,7 @@ static GLuint FBO_CreateDepthTextureOrBuffer( GLsizei width, GLsizei height )
 	GLuint buffer;
 	qglGenRenderbuffers( 1, &buffer );
 	qglBindRenderbuffer( GL_RENDERBUFFER, buffer );
-	if ( glConfig.stencilBits == 0 )
+	if ( !FBO_HasStencil() )
 		qglRenderbufferStorage( GL_RENDERBUFFER, GL_DEPTH_COMPONENT32, width, height );
 	else
 		qglRenderbufferStorage( GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height );
@@ -1090,7 +1212,7 @@ static GLuint FBO_CreateDepthTextureOrBuffer( GLsizei width, GLsizei height )
 	GL_BindTexture( 0, tex );
 	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST );
 	qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST );
-	if ( glConfig.stencilBits == 0 )
+	if ( !FBO_HasStencil() )
 		qglTexImage2D( GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT32, width, height, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL );
 	else
 		qglTexImage2D( GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, width, height, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, NULL );
@@ -1237,12 +1359,12 @@ static qboolean FBO_Create( frameBuffer_t *fb, GLsizei width, GLsizei height, qb
 		fb->depthStencil = FBO_CreateDepthTextureOrBuffer( width, height );
 #endif
 #ifdef DEPTH_RENDER_BUFFER
-		if ( glConfig.stencilBits == 0 )
+		if ( !FBO_HasStencil() )
 			qglFramebufferRenderbuffer( GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, fb->depthStencil );
 		else
 			qglFramebufferRenderbuffer( GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, fb->depthStencil );
 #else
-		if ( glConfig.stencilBits == 0 )
+		if ( !FBO_HasStencil() )
 			qglFramebufferTexture2D( GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, fb->depthStencil, 0 );
 		else
 			qglFramebufferTexture2D( GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, fb->depthStencil, 0 );
@@ -1313,7 +1435,7 @@ static qboolean FBO_CreateMS( frameBuffer_t *fb, int width, int height )
 
 	qglGenRenderbuffers( 1, &fb->depthStencil );
 	qglBindRenderbuffer( GL_RENDERBUFFER, fb->depthStencil );
-	if ( glConfig.stencilBits == 0 )
+	if ( !FBO_HasStencil() )
 		qglRenderbufferStorageMultisample( GL_RENDERBUFFER, nSamples, GL_DEPTH_COMPONENT32, width, height );
 	else
 		qglRenderbufferStorageMultisample( GL_RENDERBUFFER, nSamples, GL_DEPTH24_STENCIL8, width, height );
@@ -1324,7 +1446,7 @@ static qboolean FBO_CreateMS( frameBuffer_t *fb, int width, int height )
 		return qfalse;
 	}
 
-	if ( glConfig.stencilBits == 0 )
+	if ( !FBO_HasStencil() )
 		qglFramebufferRenderbuffer( GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, fb->depthStencil );
 	else
 		qglFramebufferRenderbuffer( GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, fb->depthStencil );
@@ -1490,6 +1612,79 @@ void FBO_BlitMS( qboolean depthOnly )
 
 	qglBlitFramebuffer( 0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST );
 	FBO_Bind( GL_READ_FRAMEBUFFER, d->fbo );
+}
+
+void FBO_CelOutline( void )
+{
+#ifndef DEPTH_RENDER_BUFFER
+	const viewParms_t *view = &backEnd.viewParms;
+	const int radius = r_celWidth->integer;
+	const int w = glConfig.vidWidth, h = glConfig.vidHeight;
+	const float *p = view->projectionMatrix;
+	const float fx = 0.5f * view->viewportWidth * p[0];
+	const float fy = 0.5f * view->viewportHeight * p[5];
+
+	if ( !fboEnabled || !programCompiled || !fboCelReady ||
+		view->viewportWidth <= 4 * radius || view->viewportHeight <= 4 * radius )
+		return;
+
+	// The contour draw only writes color. A texture barrier makes prior
+	// depth writes visible without copying the single-sample attachment.
+	if ( frameBufferMultiSampling ) {
+		FBO_BlitMS( qtrue );
+		FBO_BindMain();
+		GL_BindTexture( 0, frameBuffers[0].depthStencil );
+	} else if ( qglTextureBarrier ) {
+		qglTextureBarrier();
+		GL_BindTexture( 0, frameBuffers[0].depthStencil );
+	} else {
+		if ( !celDepth ) {
+			qglGenTextures( 1, &celDepth );
+			GL_BindTexture( 0, celDepth );
+			qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST );
+			qglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST );
+			qglTexImage2D( GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, w, h, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL );
+		}
+		GL_BindTexture( 0, celDepth );
+		qglCopyTexSubImage2D( GL_TEXTURE_2D, 0, view->viewportX, view->viewportY,
+			view->viewportX, view->viewportY, view->viewportWidth, view->viewportHeight );
+	}
+
+	// This pass runs inside the 3D view. Preserve its matrices and time.
+	qglViewport( 0, 0, w, h );
+	qglMatrixMode( GL_PROJECTION );
+	qglPushMatrix();
+	qglLoadMatrixf( GL_Ortho( 0, w, h, 0, 0, 1 ) );
+	qglMatrixMode( GL_MODELVIEW );
+	qglPushMatrix();
+	qglLoadIdentity();
+	GL_State( GLS_DEPTHTEST_DISABLE );
+	GL_Cull( CT_TWO_SIDED );
+	qglScissor( view->scissorX, view->scissorY, view->scissorWidth, view->scissorHeight );
+	qglEnable( GL_STENCIL_TEST );
+	ARB_ProgramEnable( DUMMY_VERTEX, CEL_FRAGMENT );
+	qglProgramLocalParameter4fARB( GL_FRAGMENT_PROGRAM_ARB, 0,
+		(float)radius / w, (float)radius / h, 0, 2 * radius );
+	qglProgramLocalParameter4fARB( GL_FRAGMENT_PROGRAM_ARB, 3,
+		view->viewportX, view->viewportY, view->viewportX + view->viewportWidth,
+		view->viewportY + view->viewportHeight );
+	qglStencilFunc( GL_EQUAL, CEL_STENCIL_BIT, CEL_STENCIL_BIT );
+	qglProgramLocalParameter4fARB( GL_FRAGMENT_PROGRAM_ARB, 1,
+		fx / radius, fy / radius, 0.5f * (1.0f - p[10]), 0 );
+	qglProgramLocalParameter4fARB( GL_FRAGMENT_PROGRAM_ARB, 2,
+		1.0f / fx, 1.0f / fy, (p[8] - 1.0f) / p[0] - view->viewportX / fx,
+		(p[9] - 1.0f) / p[5] - view->viewportY / fy );
+	RenderQuad( w, h );
+	qglDisable( GL_STENCIL_TEST );
+	ARB_ProgramDisable();
+	GL_BindTexture( 0, 0 );
+	qglPopMatrix();
+	qglMatrixMode( GL_PROJECTION );
+	qglPopMatrix();
+	qglMatrixMode( GL_MODELVIEW );
+	qglViewport( view->viewportX, view->viewportY, view->viewportWidth, view->viewportHeight );
+	qglScissor( view->scissorX, view->scissorY, view->scissorWidth, view->scissorHeight );
+#endif
 }
 
 static void FBO_Blur( const frameBuffer_t *fb1, const frameBuffer_t *fb2,  const frameBuffer_t *fb3 )
@@ -2026,6 +2221,7 @@ void QGL_InitFBO( void )
 	fboEnabled = qfalse;
 	frameBufferMultiSampling = qfalse;
 
+	fboCelReady = r_celOutline->integer != 0;
 	if ( r_fbo->integer && ( !qglGenProgramsARB || !qglGenFramebuffers ) )
 		ri.Printf( PRINT_WARNING, "...FBO is not available\n" );
 
@@ -2053,7 +2249,7 @@ void QGL_InitFBO( void )
 	if ( FBO_CreateMS( &frameBufferMS, w, h ) )
 	{
 		frameBufferMultiSampling = qtrue;
-		if ( r_flares->integer )
+		if ( r_flares->integer || r_celOutline->integer )
 			depthStencil = qtrue;
 		else
 			depthStencil = qfalse;

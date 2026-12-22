@@ -42,6 +42,9 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #define RF_SHADOW_PLANE 0x0100
 #define RF_WRAP_FRAMES 0x0200
+#define RF_PLAYER_MODEL 0x0400
+
+#define CEL_STENCIL_BIT 0x80
 
 #define RDF_NOWORLDMODEL 0x0001
 #define RDF_HYPERSPACE 0x0004

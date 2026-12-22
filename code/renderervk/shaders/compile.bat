@@ -14,6 +14,11 @@ del /Q "%tmpf%"
 
 @rem compile individual shaders
 
+"%cl%" -S frag -V -o "%tmpf%" cel.glsl || exit /b 1
+"%bh%" "%tmpf%" spirv\cel.h cel_spv || exit /b 1
+"%cl%" -S frag -V -DCEL_MSAA -o "%tmpf%" cel.glsl || exit /b 1
+"%bh%" "%tmpf%" +spirv\cel.h cel_ms_spv || exit /b 1
+
 for %%f in (*.vert) do (
     "%cl%" -S vert -V -o "%tmpf%" "%%f"
     "%bh%" "%tmpf%" %outf% %%~nf_vert_spv

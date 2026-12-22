@@ -270,6 +270,7 @@ void vk_present_frame( void );
 
 void vk_end_render_pass( void );
 void vk_begin_main_render_pass( void );
+void vk_cel_outline( qboolean selected );
 qboolean vk_ql_bloom( void );
 qboolean vk_bloom_wanted( void );
 void vk_low_latency_input( void );
@@ -338,6 +339,7 @@ typedef struct vk_tess_s {
 
 	Vk_Depth_Range		depth_range;
 	VkPipeline			last_pipeline;
+	uint32_t lastCelReference;
 
 	uint32_t num_indexes;
 
@@ -370,6 +372,7 @@ typedef struct {
 
 	struct {
 		VkRenderPass main;
+		VkRenderPass cel, celOpaque, resume;
 		VkRenderPass screenmap;
 		VkRenderPass gamma;
 		VkRenderPass capture;
@@ -401,6 +404,13 @@ typedef struct {
 	VkDescriptorSet bloom_image_descriptor[1+VK_NUM_BLOOM_PASSES*2];
 
 	VkImage depth_image;
+	qboolean celRequested, celSupported, celResolvePending;
+	int celMask;
+	uint32_t celReference;
+	VkImageView celDepthView;
+	VkDescriptorSet celDescriptor;
+	VkPipelineLayout celLayout;
+	VkPipeline celPipeline;
 	VkImageView depth_image_view;
 
 	VkImage msaa_image;

@@ -1127,6 +1127,9 @@ extern cvar_t	*r_vbo;
 #endif
 #ifdef USE_FBO
 extern cvar_t	*r_fbo;
+extern cvar_t *r_celOutline, *r_celWidth;
+extern qboolean fboCelReady;
+extern void (APIENTRY *qglTextureBarrier)(void);
 extern cvar_t	*r_hdr;
 extern cvar_t	*r_bloom;
 extern cvar_t	*r_bloom_threshold;
@@ -1486,6 +1489,7 @@ extern qboolean		blitMSfbo;
 void FBO_BindMain( void );
 void FBO_PostProcess( void );
 void FBO_BlitMS( qboolean depthOnly );
+void FBO_CelOutline( void );
 void FBO_BlitSS( void );
 qboolean FBO_Bloom( const float gamma, const float obScale, qboolean finalPass );
 void FBO_CopyScreen( void );
@@ -1834,6 +1838,7 @@ typedef enum {
 	SPRITE_FRAGMENT,
 #ifdef USE_FBO
 	GAMMA_FRAGMENT,
+	CEL_FRAGMENT,
 	BLOOM_EXTRACT_FRAGMENT,
 	BLUR_FRAGMENT,
 	BLUR2_FRAGMENT,

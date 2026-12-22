@@ -1038,6 +1038,8 @@ static const cvarHelp_t cvarHelp[] = {
     {"r_ext_max_anisotropy", "level of anisotropic filtering"},
     {"r_ext_compressed_textures", "compresses textures in video memory"},
     {"r_ext_multisample", "antialiasing samples; 0 for none"},
+    {"r_celOutline", "OpenGL 1 and Vulkan contour mask (requires r_fbo 1). Add 1 for map, 2 for objects, 4 for players. 0 disables contours."},
+    {"r_celWidth", "OpenGL 1 and Vulkan contour radius in render pixels (1 to 5)."},
     {"r_colorbits", "colour bits of the screen; 0 for the default"},
     {"r_depthbits", "depth buffer bits; 0 for the default"},
     {"r_stencilbits", "stencil buffer bits"},
