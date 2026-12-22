@@ -283,6 +283,8 @@ typedef struct {
     int       stacks;
     int       popTime;
     qboolean  ospRise;
+    int       damage;
+    int       fontIndex;
 } floatingEffect_t;
 
 #define MAX_SPEC_ITEM_TIMERS 10
@@ -2541,6 +2543,12 @@ extern vmCvar_t cg_damagePlumStackWeapons;
 extern vmCvar_t cg_damagePlumPosition;
 extern vmCvar_t cg_damagePlumMotion;
 extern vmCvar_t cg_damagePlumPop;
+extern vmCvar_t cg_damagePlumComics;
+extern vmCvar_t cg_damagePlumComicsScale;
+extern vmCvar_t cg_damagePlumComicColorStyle;
+extern vmCvar_t cg_damagePlumComicColor;
+extern vmCvar_t cg_damagePlumComicOutline;
+extern vmCvar_t cg_damagePlumComicOutlineColor;
 extern vmCvar_t cg_fullbright;
 extern vmCvar_t cg_damageSound;
 extern vmCvar_t cg_stackHitSounds;

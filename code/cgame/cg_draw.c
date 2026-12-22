@@ -322,7 +322,7 @@ void CG_ParseHexRGB(const char *text, float *rgb) {
 
 void CG_DrawTextOutlined(float x, float y, int fontIndex, float scale, const vec4_t color, const char *text,
                          int outlinePixels, const float *outlineRGB) {
-	int efont = CG_EngineFont(fontIndex);
+	int efont = (fontIndex >= 3) ? fontIndex : CG_EngineFont(fontIndex);
 	float size = CG_FontPixelSize(efont, scale);
 	float sx = x, sy = y;
 	vec4_t black;

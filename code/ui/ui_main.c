@@ -5936,6 +5936,12 @@ static void UI_RegisterCrosshairCvars(void) {
         {"cg_damagePlumPosition", "0"},
         {"cg_damagePlumMotion", "0"},
         {"cg_damagePlumPop", "0"},
+        {"cg_damagePlumComics", ""},
+        {"cg_damagePlumComicsScale", "1"},
+        {"cg_damagePlumComicColorStyle", "1"},
+        {"cg_damagePlumComicColor", "0xFFFFFFFF"},
+        {"cg_damagePlumComicOutline", "0"},
+        {"cg_damagePlumComicOutlineColor", "0x000000FF"},
         {"cg_railImpactScale", "1"},
     };
     int i;

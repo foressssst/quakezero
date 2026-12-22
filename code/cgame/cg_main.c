@@ -333,6 +333,12 @@ vmCvar_t cg_damagePlumStackWeapons;
 vmCvar_t cg_damagePlumPosition;
 vmCvar_t cg_damagePlumMotion;
 vmCvar_t cg_damagePlumPop;
+vmCvar_t cg_damagePlumComics;
+vmCvar_t cg_damagePlumComicsScale;
+vmCvar_t cg_damagePlumComicColorStyle;
+vmCvar_t cg_damagePlumComicColor;
+vmCvar_t cg_damagePlumComicOutline;
+vmCvar_t cg_damagePlumComicOutlineColor;
 vmCvar_t cg_deadBodyColor;
 vmCvar_t cg_deadBodyDarken;
 vmCvar_t cg_drawCrosshairTeamHealth;
@@ -812,6 +818,12 @@ static cvarTable_t cvarTable[] = {
     {&cg_damagePlumPosition, "cg_damagePlumPosition", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_damagePlumMotion, "cg_damagePlumMotion", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "4"},
     {&cg_damagePlumPop, "cg_damagePlumPop", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_damagePlumComics, "cg_damagePlumComics", "", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE},
+    {&cg_damagePlumComicsScale, "cg_damagePlumComicsScale", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0.5", "8"},
+    {&cg_damagePlumComicColorStyle, "cg_damagePlumComicColorStyle", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "1", "4"},
+    {&cg_damagePlumComicColor, "cg_damagePlumComicColor", "0xFFFFFFFF", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE},
+    {&cg_damagePlumComicOutline, "cg_damagePlumComicOutline", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "4"},
+    {&cg_damagePlumComicOutlineColor, "cg_damagePlumComicOutlineColor", "0x000000FF", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE},
     {&cg_deadBodyColor, "cg_deadBodyColor", "0x101010FF", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
     {&cg_deadBodyDarken, "cg_deadBodyDarken", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_drawCrosshairTeamHealth, "cg_drawCrosshairTeamHealth", "2", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "2"},

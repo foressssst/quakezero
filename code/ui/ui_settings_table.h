@@ -12,6 +12,7 @@ static const stOption_t stOpts_cg_damageplumstack[] = {{"Every Hit", "0"}, {"Com
 static const stOption_t stOpts_cg_damageplumstackweapons[] = {{"All Weapons", "g mg sg gl rl lg rg pg bfg gh cg ng pl hmg"}, {"Rapid Fire (MG LG PG CG NG HMG)", "mg lg pg cg ng hmg"}, {"Lightning Gun Only", "lg"}, {"LG and Plasma", "lg pg"}};
 static const stOption_t stOpts_cg_damageplumposition[] = {{"Around the Hit", "0"}, {"Above Head", "1"}};
 static const stOption_t stOpts_cg_damageplummotion[] = {{"Float Up", "0"}, {"Pop and Fall", "1"}, {"Rise", "2"}, {"Still", "3"}, {"Drift Up", "4"}};
+static const stOption_t stOpts_cg_damageplumcomics[] = {{"Off", ""}, {"Explosives (RL GL BFG)", "rl gl bfg"}, {"Railgun", "rg"}, {"Explosives and Railgun", "rl gl bfg rg"}};
 static const stOption_t stOpts_cg_autoaction[] = {{"None", "0"}, {"Demo", "1"}, {"Screenshot", "2"}, {"Demo & Screenshot", "3"}};
 static const stOption_t stOpts_cl_demorecordmessage[] = {{"Off", "0"}, {"Full", "1"}, {"Short", "2"}};
 static const stOption_t stOpts_cg_teammatenames[] = {{"None", "0"}, {"Targeted", "1"}, {"Always", "2"}};
@@ -214,6 +215,12 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_GAME, "Number Color", "cg_damageplumcolor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "The color of every damage number with Custom Color.", 1, ST_ONLY_PLUMCUSTOM},
     {ST_TAB_GAME, "Outline", "cg_damageplumoutline", ST_RANGE, 0.0f, 4.0f, 1.0f, NULL, 0, "An edge around each number, in screen pixels, so numbers read on bright walls. 0 is none. Above 0, Outline Color appears below.", 1},
     {ST_TAB_GAME, "Outline Color", "cg_damageplumoutlinecolor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "The color of the outline. Black reads best on most maps.", 1, ST_ONLY_PLUMOUTLINE},
+    {ST_TAB_GAME, "Comic Hits", "cg_damageplumcomics", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_cg_damageplumcomics, ARRAY_LEN(stOpts_cg_damageplumcomics), "Replace the damage number with a comic-book sound effect for full hits: explosives (RL, GL, BFG) on 100 damage (or 300 with quad) and railgun hits. The console takes any list of rl, rg, bfg, gl.", 0},
+    {ST_TAB_GAME, "Comic Size", "cg_damageplumcomicsscale", ST_RANGE, 0.5f, 8.0f, 0.1f, NULL, 0, "Size of the comic hit glyphs, separate from the damage-number size. 1 is the standard size.", 1},
+    {ST_TAB_GAME, "Comic Color Style", "cg_damageplumcomiccolorstyle", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_cg_damageplumcolorstyle, 4, "Color style of the comic hit glyphs, with the same choices as the damage numbers.", 1},
+    {ST_TAB_GAME, "Comic Color", "cg_damageplumcomiccolor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "The color of every comic hit glyph with Comic Color Style set to Custom Color.", 1, ST_ONLY_PLUMCOMICCUSTOM},
+    {ST_TAB_GAME, "Comic Outline", "cg_damageplumcomicoutline", ST_RANGE, 0.0f, 4.0f, 1.0f, NULL, 0, "An edge around each comic hit glyph, in screen pixels. 0 is none. Above 0, Comic Outline Color appears below.", 1},
+    {ST_TAB_GAME, "Comic Outline Color", "cg_damageplumcomicoutlinecolor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "The color of the comic hit glyph outline. Black by default.", 1, ST_ONLY_PLUMCOMICOUTLINE},
     {ST_TAB_HUD, "HUD", NULL, ST_HEADING, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, -1},
     {ST_TAB_HUD, "HUD Style", "cg_hudfiles", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_cg_hudfiles, 3, "Choose between small, medium and large sized HUD icons.", 0},
     {ST_TAB_HUD, "Level Timer Direction", "cg_leveltimerdirection", ST_SELECT, 0.0f, 1.0f, 0.0f, stOpts_cg_leveltimerdirection, 2, "Direction in which the match timer counts.", 0},
