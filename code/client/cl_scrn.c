@@ -399,7 +399,7 @@ void SCR_DrawScreenField(stereoFrame_t stereoFrame) {
             case CA_ACTIVE:
                 CL_CGameRendering(stereoFrame);
                 SCR_DrawDemoRecording();
-                if ((Key_GetCatcher() & KEYCATCH_CGAME) && !clc.demoplaying) {
+                if ((Key_GetCatcher() & KEYCATCH_CGAME) && !clc.demoplaying && !(cgvm && VM_Call(cgvm, CG_HUDEDIT_ACTIVE))) {
                     CL_SeasonDraw();
                 }
                 break;

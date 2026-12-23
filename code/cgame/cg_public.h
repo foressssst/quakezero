@@ -233,6 +233,8 @@ typedef enum {
 
     CG_PREFETCH_CLIENT,
 
-    CG_STREAMER_STATE
+    CG_STREAMER_STATE,
+
+    CG_HUDEDIT_ACTIVE
 } cgameExport_t;
 

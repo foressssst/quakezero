@@ -111,6 +111,8 @@ Q_EXPORT intptr_t vmMain(int command, intptr_t arg0, intptr_t arg1, intptr_t arg
         case CG_STREAMER_STATE:
             CG_StreamerState();
             return 0;
+        case CG_HUDEDIT_ACTIVE:
+            return CG_HudEdit_Active();
         default:
             CG_Error("vmMain: unknown command %i", command);
             break;
