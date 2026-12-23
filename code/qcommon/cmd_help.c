@@ -277,6 +277,7 @@ static const cmdHelp_t cmdHelp[] = {
     {"web_changeHash", "moves the embedded browser to another page\n"
                        "usage: web_changeHash <path>, and only while in a match"},
     {"web_hideBrowser", "closes the embedded browser"},
+    {"web_showBrowser", "opens the embedded browser"},
 
     {"+scores", HELD("the scoreboard up")},
     {"-scores", RELEASE("+scores")},

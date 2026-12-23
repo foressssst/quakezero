@@ -1984,6 +1984,12 @@ void UI_Browser_ShowGameInfo(const char* address, const char* name) {
 }
 
 void UI_Browser_Open(void) {
+    menuDef_t* menu = Menus_FindByName("browser");
+    itemDef_t* item = menu ? Menu_FindItemByName(menu, "browser") : NULL;
+
+    if (item) {
+        item->window.flags |= WINDOW_HASFOCUS;
+    }
     if (!br.loaded) {
         br.loaded = qtrue;
         BR_LoadFilters();
@@ -2287,6 +2293,10 @@ qboolean UI_Browser_HandleKey(int key) {
         case K_ESCAPE:
             if (br.dropdown != BR_DROP_NONE) {
                 br.dropdown = BR_DROP_NONE;
+                return qtrue;
+            }
+            if (UI_Home_InMatch()) {
+                _UI_SetActiveMenu(UIMENU_NONE);
                 return qtrue;
             }
             return qfalse;

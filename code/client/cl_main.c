@@ -4061,6 +4061,13 @@ static void CL_Web_HideBrowser_f(void) {
     VM_Call(uivm, UI_SET_ACTIVE_MENU, UIMENU_NONE);
 }
 
+static void CL_Web_ShowBrowser_f(void) {
+    if (!uivm) {
+        return;
+    }
+    VM_Call(uivm, UI_SET_ACTIVE_MENU, UIMENU_BROWSER);
+}
+
 static void CL_OpenHudFolder_f(void) {
     char* path = FS_BuildOSPath(Cvar_VariableString("fs_homepath"), FS_GetCurrentGameDir(), "ui/");
 #ifdef _WIN32
@@ -4449,6 +4456,7 @@ void CL_Init(void) {
     Cmd_AddCommand("model", CL_SetModel_f);
     Cmd_AddCommand("web_changeHash", CL_Web_ChangeHash_f);
     Cmd_AddCommand("web_hideBrowser", CL_Web_HideBrowser_f);
+    Cmd_AddCommand("web_showBrowser", CL_Web_ShowBrowser_f);
     Cmd_AddCommand("openhudfolder", CL_OpenHudFolder_f);
     Cmd_AddCommand("postprocess_restart", CL_PostProcessRestart_f);
 
