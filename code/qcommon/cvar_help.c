@@ -414,7 +414,7 @@ static const cvarHelp_t cvarHelp[] = {
                     HV("16") "Quake Champions"},
     {"cg_raceBeep", "race: sound at each checkpoint, one of the " HC("cg_killBeep") " sounds"},
     {"cg_buzzerSound", "plays the buzzer when the time runs out"},
-    {"cg_allowTaunt", "plays other players' taunts"},
+    {"cg_allowTaunt", "plays and shows other players' taunts"},
     {"cg_footsteps", "footstep sounds"},
     {"s_killBeepVolume", "volume of " HC("cg_killBeep")},
     {"s_announcerVolume", "volume of the announcer"},
