@@ -1241,7 +1241,12 @@ void CL_KeyDownEvent(int key, unsigned time) {
         }
 
         if (Key_GetCatcher() & KEYCATCH_CGAME) {
-            VM_Call(cgvm, CG_EVENT_HANDLING, CGAME_EVENT_ESCAPE);
+            if (VM_Call(cgvm, CG_EVENT_HANDLING, CGAME_EVENT_ESCAPE)) {
+                if (clc.state == CA_ACTIVE && !clc.demoplaying && !(Key_GetCatcher() & KEYCATCH_UI)) {
+                    VM_Call(uivm, UI_SET_ACTIVE_MENU, UIMENU_SETTINGS_HUD);
+                }
+                return;
+            }
         }
 
         if (!(Key_GetCatcher() & KEYCATCH_UI)) {

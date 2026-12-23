@@ -5126,6 +5126,7 @@ void _UI_SetActiveMenu(uiMenuCommand_t menu) {
                     UI_Home_ShowError(buf);
                 }
                 return;
+            case UIMENU_SETTINGS_HUD:
             case UIMENU_MAIN_OPTIONS: {
                 uiClientState_t cs;
                 qboolean inMatch;
@@ -5144,6 +5145,9 @@ void _UI_SetActiveMenu(uiMenuCommand_t menu) {
                     UI_ParseMenu("ui/qz/settings_ingame.menu");
                 }
                 Menus_ActivateByName(inMatch ? "settings_ingame" : "settings");
+                if (menu == UIMENU_SETTINGS_HUD) {
+                    UI_Settings_OpenHud();
+                }
                 return;
             }
             case UIMENU_HOME:

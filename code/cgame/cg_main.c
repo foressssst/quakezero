@@ -73,8 +73,7 @@ Q_EXPORT intptr_t vmMain(int command, intptr_t arg0, intptr_t arg1, intptr_t arg
             CG_MouseEvent(arg0, arg1);
             return 0;
         case CG_EVENT_HANDLING:
-            CG_EventHandling(arg0);
-            return 0;
+            return CG_EventHandling(arg0);
         case CG_LAST_CHAT_COMMAND:
             CG_LastChatCommand();
             return 0;

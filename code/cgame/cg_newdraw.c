@@ -4520,16 +4520,20 @@ void CG_ShowTeamMenu(void) {
     Menus_OpenByName("teamMenu");
 }
 
-void CG_EventHandling(int type) {
+int CG_EventHandling(int type) {
+    if (type == CGAME_EVENT_ESCAPE && CG_HudEdit_Active()) {
+        CG_HudEdit_Escape();
+        return 1;
+    }
     cgs.eventHandling = type;
     if (type == CGAME_EVENT_NONE) {
         CG_HideTeamMenu();
     } else if (type == CGAME_EVENT_RESOLUTION) {
         CG_ReadResolution();
     } else if (type == CGAME_EVENT_ESCAPE) {
-        CG_HudEdit_Escape();
         CG_HideJoinMenu();
     }
+    return 0;
 }
 
 void CG_KeyEvent(int key, qboolean down) {

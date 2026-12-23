@@ -1936,7 +1936,7 @@ void CG_HudEdit_Set_f(void);
 void CG_HudEdit_Undo_f(void);
 void CG_KeyEvent(int key, qboolean down);
 void CG_MouseEvent(int x, int y);
-void CG_EventHandling(int type);
+int CG_EventHandling(int type);
 void CG_RankRunFrame(void);
 void CG_SetScoreSelection(void* menu);
 void CG_SetScoreboardSelection(void);

@@ -897,6 +897,7 @@ qboolean UI_StartMatch_HandleKey(int key);
 
 #define UI_SETTINGS 601
 void UI_Settings_Open(void);
+void UI_Settings_OpenHud(void);
 void UI_Settings_Paint(void);
 qboolean UI_Settings_HandleKey(int key);
 void UI_Settings_Close(void);

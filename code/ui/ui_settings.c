@@ -2909,6 +2909,15 @@ static qboolean ST_EditKey(int key) {
     }
 }
 
+void UI_Settings_OpenHud(void) {
+    if (!st.loaded) {
+        st.previewYaw[0] = 150;
+        st.previewYaw[1] = 210;
+        st.loaded = qtrue;
+    }
+    st.tab = ST_TAB_HUD;
+}
+
 void UI_Settings_Open(void) {
     menuDef_t* menu;
     itemDef_t* item;
