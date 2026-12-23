@@ -404,6 +404,7 @@ typedef struct {
 void CL_InitInput(void);
 void CL_ShutdownInput(void);
 void CL_SendCmd(void);
+void CL_ResetMouseFilter(void);
 qboolean CL_GetPendingCmd(usercmd_t* ucmd);
 
 #define CL_CMD_MSEC 4

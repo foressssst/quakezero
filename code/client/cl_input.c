@@ -511,6 +511,15 @@ static int mouseFilterIndex;
 static float mouseFilterAimYaw;
 static float mouseFilterAimPitch;
 
+void CL_ResetMouseFilter(void) {
+    mouseFilterAimYaw = cl.viewangles[YAW];
+    mouseFilterAimPitch = cl.viewangles[PITCH];
+    Com_Memset(mouseFilterYaw, 0, sizeof(mouseFilterYaw));
+    Com_Memset(mouseFilterPitch, 0, sizeof(mouseFilterPitch));
+    mouseFilterCount = 0;
+    mouseFilterIndex = 0;
+}
+
 static void CL_MouseFilterBegin(void) {
     if (!m_filter->integer) {
         return;
@@ -526,12 +535,7 @@ static void CL_MouseFilterBegin(void) {
     }
 
     if (m_filter->modified) {
-        mouseFilterAimYaw = cl.viewangles[YAW];
-        mouseFilterAimPitch = cl.viewangles[PITCH];
-        Com_Memset(mouseFilterYaw, 0, sizeof(mouseFilterYaw));
-        Com_Memset(mouseFilterPitch, 0, sizeof(mouseFilterPitch));
-        mouseFilterCount = 0;
-        mouseFilterIndex = 0;
+        CL_ResetMouseFilter();
         m_filter->modified = qfalse;
     }
 

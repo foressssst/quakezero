@@ -1593,6 +1593,7 @@ void CL_MapLoading(void) {
 void CL_ClearState(void) {
 
     Com_Memset(&cl, 0, sizeof(cl));
+    CL_ResetMouseFilter();
 }
 
 static void CL_OldGame(void) {
