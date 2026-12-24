@@ -3184,9 +3184,15 @@ static void CG_DrawPlayerObit(rectDef_t *rect, float scale) {
             CG_FillRect(left - padX, bandTop, bandW, bandH, band);
             if (cg_obituaryHighlight.integer && cg.obituaries[i].localEvent) {
                 vec4_t border = {1.0f, 0.0f, 0.0f, 1.0f};
-                if (cg_obituaryHighlight.integer == 2 && cg.obituaries[i].localKill) {
-                    border[0] = 0.0f;
-                    border[1] = 1.0f;
+                if (cg_obituaryHighlight.integer == 2) {
+                    if (cg.obituaries[i].localKill) {
+                        border[0] = 0.0f;
+                        border[1] = 1.0f;
+                    } else if (!cg.obituaries[i].hasAttacker) {
+                        border[0] = 0.5f;
+                        border[1] = 0.5f;
+                        border[2] = 0.5f;
+                    }
                 }
                 border[3] = obitColor[3] * OBIT_BORDER_ALPHA;
                 CG_DrawRect(left - padX, bandTop, bandW, bandH, 1.0f, border);

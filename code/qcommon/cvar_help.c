@@ -246,7 +246,7 @@ static const cvarHelp_t cvarHelp[] = {
     {"cg_obituaryDirectHit", "1 marks direct rocket, grenade and BFG hits with an arrow in the kill feed"},
     {"cg_obituaryHighlight", "border around your own kills and deaths in the kill feed\n"
                              HV("1") "Red\n"
-                             HV("2") "Green for your kills, red for your deaths"},
+                             HV("2") "Green for your kills, red for your deaths, gray for suicides"},
     {"cg_scorePlums", "shows score changes over players"},
     {"cg_damagePlum", "weapons whose hits show the damage as a number, by their short names\n"
                       "(g mg sg gl rl lg rg pg bfg gh cg ng pl hmg); empty for none"},
