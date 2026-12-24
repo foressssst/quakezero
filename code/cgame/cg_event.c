@@ -116,7 +116,8 @@ static void CG_ObitStripColors(char *s) {
 
 static void CG_AddObituary(const char *victimName, const char *attackerName,
                             int victimTeam, int attackerTeam,
-                            int hasAttacker, qhandle_t weaponIcon, int mod, qboolean localEvent) {
+                            int hasAttacker, qhandle_t weaponIcon, int mod, qboolean localEvent,
+                            qboolean localKill) {
     int idx;
     int rowSize;
     qboolean dropped = qfalse;
@@ -138,6 +139,7 @@ static void CG_AddObituary(const char *victimName, const char *attackerName,
     Q_strncpyz(cg.obituaries[idx].attackerName, attackerName, sizeof(cg.obituaries[idx].attackerName));
     cg.obituaries[idx].hasAttacker = hasAttacker;
     cg.obituaries[idx].localEvent = localEvent;
+    cg.obituaries[idx].localKill = localKill;
     cg.obituaries[idx].directHit = (mod == MOD_ROCKET || mod == MOD_GRENADE || mod == MOD_BFG);
     cg.obituaries[idx].victimTeam = victimTeam;
     cg.obituaries[idx].attackerTeam = attackerTeam;
@@ -208,7 +210,7 @@ void CG_AddGameEvent(int clientNum, qhandle_t icon, const char* what) {
         return;
     }
     CG_AddObituary(what, cgs.clientinfo[clientNum].name, TEAM_FREE, cgs.clientinfo[clientNum].team,
-                   1, icon, MOD_UNKNOWN, clientNum == cg.clientNum);
+                   1, icon, MOD_UNKNOWN, clientNum == cg.clientNum, qfalse);
 }
 
 static qboolean CG_Watching(void) {
@@ -271,11 +273,12 @@ static void CG_Obituary(entityState_t* ent) {
         attackerTeam = cgs.clientinfo[attacker].team;
         CG_AddObituary(cgs.clientinfo[target].name, cgs.clientinfo[attacker].name,
                        victimTeam, attackerTeam, 1, weaponIcon, mod,
-                       target == cg.clientNum || attacker == cg.clientNum);
+                       target == cg.clientNum || attacker == cg.clientNum,
+                       attacker == cg.clientNum);
         CG_SpecFollowKiller(attacker);
     } else {
         CG_AddObituary(cgs.clientinfo[target].name, "",
-                       victimTeam, 0, 0, weaponIcon, mod, target == cg.clientNum);
+                       victimTeam, 0, 0, weaponIcon, mod, target == cg.clientNum, qfalse);
     }
     ci = &cgs.clientinfo[target];
 

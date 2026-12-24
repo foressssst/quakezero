@@ -829,6 +829,7 @@ typedef struct {
         int         attackerTeam;
         int         hasAttacker;
         qboolean    localEvent;
+        qboolean    localKill;
         qboolean    directHit;
         qhandle_t   weaponIcon;
     } obituaries[MAX_OBITUARIES];
