@@ -117,6 +117,7 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_INPUT, "Use Item", "+button2", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, "Use the item you carry, such as the medkit or the personal teleporter.", 0},
     {ST_TAB_INPUT, "Taunt", "+button3", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, "Play your model's taunt.", 1},
     {ST_TAB_INPUT, "Drop Flag", "dropflag", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, 1},
+    {ST_TAB_INPUT, "Inspect Weapon", "+inspect", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, "Play a 5-second weapon inspect animation.", 1},
     {ST_TAB_INPUT, "Drop Weapon", "dropweapon", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, 1},
     {ST_TAB_INPUT, "Drop Power-up", "droppowerup", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, 1},
     {ST_TAB_INPUT, "Drop Rune", "droprune", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, 1},

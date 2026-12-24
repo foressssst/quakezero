@@ -1559,6 +1559,72 @@ void CG_AddPlayerWeapon(refEntity_t* parent, playerState_t* ps, centity_t* cent,
     MatrixMultiply(lerped.axis, ((refEntity_t*)parent)->axis, gun.axis);
     gun.backlerp = parent->backlerp;
 
+    /* procedural weapon inspect (press +inspect / inspect), ~5s */
+    if (ps && cg.weaponInspect && ps->weaponstate == WEAPON_FIRING) {
+        cg.weaponInspect = qfalse;
+    }
+    if (ps && cg.weaponInspect) {
+        float t = (cg.time - cg.weaponInspectTime) / 1000.0f;
+        const float dur = 5.0f;
+        if (t >= dur) {
+            cg.weaponInspect = qfalse;
+        } else {
+            float k = 1.0f;
+            float ir, ip, iy;
+            float toss, catchk;
+            int variant;
+            vec3_t mins, maxs, center, oldP, newP;
+            variant = (cg.weaponInspectTime / 100) % 8;
+            if (t < 0.35f) k = t / 0.35f;
+            else if (t > dur - 0.6f) k = (dur - t) / 0.6f;
+            k = k * k * (3.0f - 2.0f * k); /* smoothstep */
+            toss = sin((t / dur) * 3.14159265f);
+            catchk = (t > dur * 0.65f) ? (t - dur * 0.65f) / (dur * 0.35f) : 0.0f;
+            catchk = catchk * catchk;
+            ir = 0.0f; ip = 0.0f; iy = 0.0f;
+            if (variant == 0) {
+                ir = (t * 420.0f) * k; iy = sin(t * 0.8f) * 18.0f * k; ip = sin(t * 0.6f) * 8.0f * k;
+            } else if (variant == 1) {
+                ir = sin(t * 1.1f) * 120.0f * k; iy = (t * 220.0f) * k; ip = sin(t * 1.4f) * 12.0f * k;
+            } else if (variant == 2) {
+                ir = (t * 300.0f) * k; ip = sin(t * 1.2f) * 18.0f * k; iy = sin(t * 0.9f) * 28.0f * k;
+            } else if (variant == 3) {
+                iy = sin(t * 1.0f) * 55.0f * k; ir = sin(t * 0.7f) * 35.0f * k; ip = sin(t * 1.3f) * 10.0f * k;
+            } else if (variant == 4) {
+                ir = sin(t * 1.2f) * 160.0f * k; iy = sin(t * 0.6f) * 20.0f * k; ip = sin(t * 0.9f) * 12.0f * k;
+            } else if (variant == 5) {
+                ir = sin(t * 1.5f) * 90.0f * k; ip = sin(t * 0.8f) * 35.0f * k; iy = sin(t * 1.1f) * 25.0f * k;
+            } else if (variant == 6) {
+                ir = 70.0f * sin(t * 0.9f) * k; iy = 45.0f * sin(t * 0.7f + 0.3f) * k; ip = -15.0f * sin(t * 0.8f) * k;
+            } else {
+                iy = (t * 160.0f) * k; ir = sin(t * 0.9f) * 30.0f * k; ip = sin(t * 1.1f) * 10.0f * k;
+            }
+            ir *= (1.0f - 0.35f * catchk);
+            ip *= (1.0f - 0.35f * catchk);
+            iy *= (1.0f - 0.35f * catchk);
+            trap_R_ModelBounds(gun.hModel, mins, maxs);
+            VectorAdd(mins, maxs, center);
+            VectorScale(center, 0.5f, center);
+            VectorCopy(gun.origin, oldP);
+            VectorMA(oldP, center[0], gun.axis[0], oldP);
+            VectorMA(oldP, center[1], gun.axis[1], oldP);
+            VectorMA(oldP, center[2], gun.axis[2], oldP);
+            /* keep motion inside view: small pull and small toss */
+            VectorMA(gun.origin, -2.0f * k, gun.axis[0], gun.origin);
+            VectorMA(gun.origin, -0.8f * k, gun.axis[1], gun.origin);
+            VectorMA(gun.origin, 2.2f * toss * k, gun.axis[2], gun.origin);
+            if (ir != 0.0f) { float c = cos(DEG2RAD(ir)), sv = sin(DEG2RAD(ir)); vec3_t a1,a2; VectorScale(gun.axis[1], c, a1); VectorMA(a1, sv, gun.axis[2], a1); VectorScale(gun.axis[2], c, a2); VectorMA(a2, -sv, gun.axis[1], a2); VectorCopy(a1, gun.axis[1]); VectorCopy(a2, gun.axis[2]); }
+            if (ip != 0.0f) { float c = cos(DEG2RAD(ip)), sv = sin(DEG2RAD(ip)); vec3_t a0,a2; VectorScale(gun.axis[0], c, a0); VectorMA(a0, -sv, gun.axis[2], a0); VectorScale(gun.axis[2], c, a2); VectorMA(a2, sv, gun.axis[0], a2); VectorCopy(a0, gun.axis[0]); VectorCopy(a2, gun.axis[2]); }
+            if (iy != 0.0f) { float c = cos(DEG2RAD(iy)), sv = sin(DEG2RAD(iy)); vec3_t a0,a1; VectorScale(gun.axis[0], c, a0); VectorMA(a0, sv, gun.axis[1], a0); VectorScale(gun.axis[1], c, a1); VectorMA(a1, -sv, gun.axis[0], a1); VectorCopy(a0, gun.axis[0]); VectorCopy(a1, gun.axis[1]); }
+            VectorCopy(gun.origin, newP);
+            VectorMA(newP, center[0], gun.axis[0], newP);
+            VectorMA(newP, center[1], gun.axis[1], newP);
+            VectorMA(newP, center[2], gun.axis[2], newP);
+            VectorSubtract(oldP, newP, oldP);
+            VectorAdd(gun.origin, oldP, gun.origin);
+        }
+    }
+
     outlined = CG_BrightWeapon(&gun, weaponNum, cent->currentState.clientNum, ps ? BRIGHTWEAPON_OWN_VIEW : BRIGHTWEAPON_CARRIED) &&
                !ps && !own && !(cent->currentState.powerups & (1 << PW_INVIS)) && !(cent->currentState.eFlags & EF_DEAD);
     CG_AddWeaponWithPowerups(&gun, cent->currentState.powerups, own);

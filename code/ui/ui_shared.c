@@ -3204,6 +3204,7 @@ static bind_t g_bindings[] =
         {"dropflag", -1, -1, -1, -1},
         {"droppowerup", -1, -1, -1, -1},
         {"droprune", -1, -1, -1, -1},
+        {"+inspect", -1, -1, -1, -1},
         {"dropweapon", -1, -1, -1, -1},
         {"messagemode", -1, -1, -1, -1},
         {"messagemode2", -1, -1, -1, -1},
