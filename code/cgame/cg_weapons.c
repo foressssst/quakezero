@@ -765,6 +765,7 @@ int CG_WeaponForShortName(const char* name) {
 static const char* const cg_ospLightningShaders[NUM_OSP_LIGHTNING_STYLES] = {
     "lightningBoltNew",  "lightningBolt",    "lightningBoltNew2", "lightningBoltNew3",
     "lightningBoltNew4", "lightningBoltNew5", "lightningBoltNew6", "lightningBoltNew7",
+    "lightningBoltNew8",
 };
 
 static void CG_LoadWeapon(int weaponNum) {

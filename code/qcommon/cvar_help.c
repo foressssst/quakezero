@@ -506,6 +506,7 @@ static const cvarHelp_t cvarHelp[] = {
                           HV("12") "OSP 6, lightning5\n"
                           HV("13") "OSP 7, lightning6\n"
                           HV("14") "OSP 8, lightning7\n"
+                          HV("15") "Pale\n"
                           "The OSP beams are only drawn when their shader and textures are installed."},
     {"cg_trueLightning", "how closely the lightning beam follows your aim: 1 exactly, 0 as the server sees it,\n"
                          "values in between mix the two"},
