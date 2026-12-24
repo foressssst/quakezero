@@ -640,6 +640,9 @@ typedef struct {
     float zoomSensitivity;
     int fovTarget;
 
+    qboolean weaponInspect;
+    int weaponInspectTime;
+
     char infoScreenText[MAX_STRING_CHARS];
     int loadingStage;
 

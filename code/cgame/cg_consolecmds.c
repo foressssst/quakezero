@@ -382,6 +382,20 @@ static void CG_DropRune_f(void) {
     trap_SendClientCommand("droprune");
 }
 
+static void CG_InspectWeaponDown_f(void) {
+    cg.weaponInspect = qtrue;
+    cg.weaponInspectTime = cg.time;
+}
+
+static void CG_InspectWeaponUp_f(void) {
+    /* one-shot inspect: do not cancel on key release */
+}
+
+static void CG_InspectWeapon_f(void) {
+    cg.weaponInspect = qtrue;
+    cg.weaponInspectTime = cg.time;
+}
+
 static void CG_DropWeapon_f(void) {
     if ((int)cgs.gametype < GT_TEAM) {
         CG_Printf("DropWeapon is not available in non-team gametypes.\n");
@@ -1052,6 +1066,9 @@ static consoleCommand_t commands[] = {
     {"droppowerup", CG_DropPowerup_f},
     {"droprune", CG_DropRune_f},
     {"dropweapon", CG_DropWeapon_f},
+    {"+inspect", CG_InspectWeaponDown_f},
+    {"-inspect", CG_InspectWeaponUp_f},
+    {"inspect", CG_InspectWeapon_f},
     {"+chat", CG_ChatDown_f},
     {"-chat", CG_ChatUp_f},
     {"readyup", CG_Readyup_f},
@@ -1110,6 +1127,9 @@ void CG_InitConsoleCommands(void) {
     trap_AddCommand("droppowerup");
     trap_AddCommand("droprune");
     trap_AddCommand("dropweapon");
+    trap_AddCommand("+inspect");
+    trap_AddCommand("-inspect");
+    trap_AddCommand("inspect");
     trap_AddCommand("follow");
     trap_AddCommand("forfeit");
     trap_AddCommand("give");
