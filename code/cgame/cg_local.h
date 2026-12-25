@@ -532,6 +532,7 @@ typedef struct {
     int startTime;
     int endTime;
     int teamOnly;
+    qboolean twitch;
     int fadeTime;
     int sender;
     uint64_t steamId;
@@ -759,6 +760,8 @@ typedef struct {
     int teamConfigRun;
     int weaponAnimation;
     int weaponAnimationTime;
+    qboolean weaponInspect;
+    int weaponInspectTime;
 
     float damageTime;
     float damageX, damageY, damageValue;
@@ -1538,6 +1541,7 @@ extern vmCvar_t cg_swingSpeed;
 extern vmCvar_t cg_playerLean;
 extern vmCvar_t cg_shadows;
 extern vmCvar_t cg_drawFPS;
+extern vmCvar_t cg_fpsProbe;
 extern vmCvar_t cg_drawSnapshot;
 extern vmCvar_t cg_draw3dIcons;
 extern vmCvar_t cg_drawIcons;
@@ -1975,6 +1979,9 @@ void CG_TestModelNextSkin_f(void);
 void CG_TestModelPrevSkin_f(void);
 void CG_ZoomDown_f(void);
 void CG_ZoomUp_f(void);
+void CG_InspectDown_f(void);
+void CG_InspectUp_f(void);
+void CG_Inspect_f(void);
 void CG_AddBufferedSound(sfxHandle_t sfx);
 void CG_ResetAnnouncements(void);
 void CG_PlayFightSound(void);
@@ -2422,6 +2429,7 @@ void CG_StreamerFrame(void);
 void CG_StreamerFrag(const entityState_t* es);
 void CG_StreamerTeamSound(int sound);
 void CG_StreamerChat(int sender, qboolean team, const char* text);
+
 
 void CG_Split_f(void);
 void CG_SplitNext_f(void);

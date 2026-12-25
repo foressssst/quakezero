@@ -1833,7 +1833,7 @@ void Com_Setenv_f(void) {
     }
 }
 
-#define COM_CONFIG_VERSION 7
+#define COM_CONFIG_VERSION 8
 
 static void Com_MigrateConfig(void) {
     cvar_t* version;
@@ -1934,6 +1934,27 @@ static void Com_MigrateConfig(void) {
             Cvar_Set("s_mixPreStep", "0.02");
     }
 
+    if (version->integer < 8) {
+        static const struct {
+            const char* name;
+            const char* oldValue;
+            const char* newValue;
+        } defaults[] = {
+            {"com_maxfpsUnfocused", "60", "125"},
+            {"com_maxfpsUnfocused", "0", "125"},
+            {"com_maxfpsMinimized", "10", "125"},
+            {"com_maxfpsMinimized", "0", "125"},
+            {"r_ext_texture_filter_anisotropic", "0", "1"},
+            {"r_ext_max_anisotropy", "2", "8"},
+        };
+        int i;
+
+        for (i = 0; i < ARRAY_LEN(defaults); i++) {
+            if (Cvar_Flags(defaults[i].name) != CVAR_NONEXISTENT &&
+                !strcmp(Cvar_VariableString(defaults[i].name), defaults[i].oldValue))
+                Cvar_Set(defaults[i].name, defaults[i].newValue);
+        }
+    }
     if (version->integer != COM_CONFIG_VERSION)
         Cvar_Set("com_configVersion", va("%i", COM_CONFIG_VERSION));
 }
@@ -2123,7 +2144,7 @@ void Com_Init(char* commandLine) {
 #ifdef __EMSCRIPTEN__
     com_maxfps = Cvar_Get("com_maxfps", "0", CVAR_ARCHIVE);
 #else
-    com_maxfps = Cvar_GetRange("com_maxfps", "500", "0", "", CVAR_ARCHIVE | CVAR_USERSAVE);
+    com_maxfps = Cvar_GetRange("com_maxfps", "1000", "0", "", CVAR_ARCHIVE | CVAR_USERSAVE);
 #endif
     com_priority = Cvar_Get("com_priority", "0", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_CheckRange(com_priority, 0, 2, qtrue);
@@ -2149,9 +2170,9 @@ void Com_Init(char* commandLine) {
     com_ansiColor = Cvar_Get("com_ansiColor", "0", CVAR_ARCHIVE);
 
     com_unfocused = Cvar_Get("com_unfocused", "0", CVAR_ROM);
-    com_maxfpsUnfocused = Cvar_Get("com_maxfpsUnfocused", "60", CVAR_ARCHIVE);
+    com_maxfpsUnfocused = Cvar_Get("com_maxfpsUnfocused", "125", CVAR_ARCHIVE);
     com_minimized = Cvar_Get("com_minimized", "0", CVAR_ROM);
-    com_maxfpsMinimized = Cvar_Get("com_maxfpsMinimized", "10", CVAR_ARCHIVE);
+    com_maxfpsMinimized = Cvar_Get("com_maxfpsMinimized", "125", CVAR_ARCHIVE);
     com_busyWait = Cvar_Get("com_busyWait", "0", CVAR_ARCHIVE);
 
     Cvar_Get("com_pid", va("%d", Sys_PID()), CVAR_ROM);
@@ -2686,7 +2707,7 @@ static void Com_FrameTimeSample(void) {
 }
 
 #define COM_MAX_JOBS 4096
-#define COM_MAX_WORKERS 8
+#define COM_MAX_WORKERS 16
 
 typedef struct {
     void (*function)(void*);

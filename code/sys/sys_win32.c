@@ -436,9 +436,10 @@ typedef struct {
 } sysThreadStart_t;
 
 static DWORD WINAPI Sys_ThreadEntry(LPVOID parameter) {
-    sysThreadStart_t* start = (sysThreadStart_t*)parameter;
+    sysThreadStart_t start = *(sysThreadStart_t*)parameter;
 
-    start->function(start->argument);
+    free(parameter);
+    start.function(start.argument);
     return 0;
 }
 
@@ -762,23 +763,23 @@ int Sys_PipeClose(void* pipe) {
 }
 
 void* Sys_ThreadCreate(void (*function)(void*), void* argument) {
-    static sysThreadStart_t starts[16];
-    static int next;
+    sysThreadStart_t* start = (sysThreadStart_t*)malloc(sizeof(*start));
     HANDLE handle;
     DWORD id;
-    sysThreadStart_t* start;
 
-    if (next >= (int)ARRAY_LEN(starts)) {
+    if (!start) {
         return NULL;
     }
-    start = &starts[next++];
     start->function = function;
     start->argument = argument;
 
     handle = CreateThread(NULL, 0, Sys_ThreadEntry, start, 0, &id);
+    if (!handle) {
+        free(start);
+        return NULL;
+    }
     return (void*)handle;
 }
-
 void* Sys_MutexCreate(void) {
     CRITICAL_SECTION* section = (CRITICAL_SECTION*)calloc(1, sizeof(CRITICAL_SECTION));
 

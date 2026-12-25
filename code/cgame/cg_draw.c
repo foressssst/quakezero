@@ -4350,7 +4350,45 @@ static void CG_DrawVersion(void) {
 	CG_SetWidescreen(WIDESCREEN_STRETCH);
 }
 
+static void CG_FPSProbeLog(void) {
+	static int lastMs, lastCmd, frames;
+	char maxfps[16], perFrame[16];
+	int now, elapsed, cmdNum;
+	float cmdRate;
+
+	if (!cg_fpsProbe.integer || !cg.snap) {
+		lastMs = 0;
+		frames = 0;
+		return;
+	}
+
+	frames++;
+	now = trap_Milliseconds();
+	cmdNum = trap_GetCurrentCmdNumber();
+	if (!lastMs) {
+		lastMs = now;
+		lastCmd = cmdNum;
+		return;
+	}
+	elapsed = now - lastMs;
+	if (elapsed < 25) {
+		return;
+	}
+
+	cmdRate = (float)(cmdNum - lastCmd) * 1000.0f / (float)elapsed;
+	trap_Cvar_VariableStringBuffer("com_maxfps", maxfps, sizeof(maxfps));
+	trap_Cvar_VariableStringBuffer("cl_cmdPerFrame", perFrame, sizeof(perFrame));
+
+	CG_Printf("FPSPROBE ms=%d cgtime=%d fps=%.1f cmdrate=%.1f maxfps=%s perFrame=%s\n",
+	          now, cg.time, (float)frames * 1000.0f / (float)elapsed, cmdRate, maxfps, perFrame);
+
+	lastMs = now;
+	lastCmd = cmdNum;
+	frames = 0;
+}
 static void CG_Draw2D(stereoFrame_t stereoFrame) {
+
+	CG_FPSProbeLog();
 	static qboolean tutorialStarted;
 
 	if (cgs.orderPending && cg.time > cgs.orderTime) {

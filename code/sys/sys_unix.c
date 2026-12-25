@@ -386,9 +386,10 @@ typedef struct {
 } sysThreadStart_t;
 
 static void* Sys_ThreadEntry(void* parameter) {
-    sysThreadStart_t* start = (sysThreadStart_t*)parameter;
+    sysThreadStart_t start = *(sysThreadStart_t*)parameter;
 
-    start->function(start->argument);
+    free(parameter);
+    start.function(start.argument);
     return NULL;
 }
 
@@ -569,25 +570,22 @@ int Sys_PipeClose(void* pipe) {
 }
 
 void* Sys_ThreadCreate(void (*function)(void*), void* argument) {
-    static sysThreadStart_t starts[16];
-    static int next;
+    sysThreadStart_t* start = (sysThreadStart_t*)malloc(sizeof(*start));
     pthread_t thread;
-    sysThreadStart_t* start;
 
-    if (next >= (int)ARRAY_LEN(starts)) {
+    if (!start) {
         return NULL;
     }
-    start = &starts[next++];
     start->function = function;
     start->argument = argument;
 
     if (pthread_create(&thread, NULL, Sys_ThreadEntry, start) != 0) {
+        free(start);
         return NULL;
     }
     pthread_detach(thread);
     return (void*)1;
 }
-
 void* Sys_MutexCreate(void) {
     pthread_mutex_t* mutex = (pthread_mutex_t*)calloc(1, sizeof(pthread_mutex_t));
 
