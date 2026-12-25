@@ -43,7 +43,7 @@ static const stOption_t stOpts_cg_lightningstyle[] = {{"Default", "1"},   {"Quak
                                                            {"OSP 1", "7"},      {"OSP 2", "8"},      {"OSP 3", "9"},      {"OSP 4", "10"},     {"OSP 5", "11"},    {"OSP 6", "12"},
                                                            {"OSP 7", "13"},     {"OSP 8", "14"}};
 static const stOption_t stOpts_cg_railstyle[] = {{"Beam", "1"}, {"Spiral", "2"}};
-static const stOption_t stOpts_r_displayrefresh[] = {{"Automatic", "0"}, {"60hz", "60"}, {"120hz", "120"}, {"144hz", "144"}};
+static const stOption_t stOpts_r_displayrefresh[] = {{"Automatic", "0"}, {"60hz", "60"}, {"75hz", "75"}, {"120hz", "120"}, {"144hz", "144"}, {"165hz", "165"}, {"240hz", "240"}, {"360hz", "360"}};
 static const stOption_t stOpts_r_mapoverbrightbits[] = {{"Low", "1"}, {"Medium", "2"}, {"High", "3"}};
 static const stOption_t stOpts_r_overbrightbits[] = {{"Low", "1"}, {"Medium", "2"}, {"High", "3"}};
 static const stOption_t stOpts_r_texturemode[] = {{"Nearest", "GL_NEAREST_MIPMAP_NEAREST"}, {"Bilinear", "GL_LINEAR_MIPMAP_NEAREST"}, {"Trilinear", "GL_LINEAR_MIPMAP_LINEAR"}};
@@ -72,6 +72,7 @@ static const stOption_t stOpts_cg_brightweaponsoutline[] = {{"Off", "0"}, {"Thin
 static const stOption_t stOpts_ch_animaterewardicons[] = {{"Still", "0"}, {"Once", "1"}, {"Loop", "2"}};
 static const stOption_t stOpts_ch_drawlocaltime[] = {{"Off", "0"}, {"24 Hours", "1"}, {"12 Hours", "2"}};
 static const stOption_t stOpts_r_maxqueuedframes[] = {{"Driver", "0"}, {"1 Frame", "1"}, {"2 Frames", "2"}};
+static const stOption_t stOpts_r_videopreset[] = {{"Custom", "-1"}, {"Low", "0"}, {"Medium", "1"}, {"High", "2"}, {"Very High", "3"}, {"Ultra", "4"}};
 
 static const stOption_t stOpts_cg_crosshairstyle[] = {{"Quake Live", "0"}, {"Custom", "1"}};
 static const stOption_t stOpts_cg_crosshairshape[] = {{"None", "0"},   {"Cross", "1"},  {"Dot", "2"},      {"X", "3"},
@@ -114,6 +115,7 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_INPUT, "Next Weapon", "weapnext", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, 0},
     {ST_TAB_INPUT, "Previous Weapon", "weapprev", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, 0},
     {ST_TAB_INPUT, "Zoom", "+zoom", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, 0},
+    {ST_TAB_INPUT, "Inspect Weapon", "+inspect", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, "Play a weapon inspect animation. Press again to cycle through 10 animations.", 1},
     {ST_TAB_INPUT, "Use Item", "+button2", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, "Use the item you carry, such as the medkit or the personal teleporter.", 0},
     {ST_TAB_INPUT, "Taunt", "+button3", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, "Play your model's taunt.", 1},
     {ST_TAB_INPUT, "Drop Flag", "dropflag", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, 1},
@@ -163,6 +165,7 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_BASIC, "Crosshair", "cg_drawcrosshair", ST_CROSSHAIR, 0.0f, 0.0f, 0.0f, NULL, 0, "Click on 'Crosshair Style' to cycle through available crosshair options.", 0},
     {ST_TAB_BASIC, "Crosshair Color", "cg_crosshaircolor", ST_PALETTE, 1.0f, 26.0f, 0.0f, NULL, 0, "Click on the color bar to select your crosshair color.", 0},
     {ST_TAB_BASIC, "Rail Color", "color1", ST_PALETTE, 1.0f, 27.0f, 0.0f, NULL, 0, "Color of your rail beam. The last color in the palette is black.", 0},
+    {ST_TAB_BASIC, "Lightning Gun Color", "cg_lightningColor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "Tint color of the lightning gun beam. White keeps the default beam color.", 0},
     {ST_TAB_BASIC, "Full Mode (Resolution)", "r_mode", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_r_mode, 18, "Choose the video resolution.", 1},
     {ST_TAB_BASIC, "Windowed Mode (Resolution)", "r_windowedmode", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_r_windowedmode, 18, "Window size when Play Fullscreen is off. Desktop matches your screen; Custom uses r_windowedWidth and r_windowedHeight.", 1},
     {ST_TAB_BASIC, "Play Fullscreen", "r_fullscreen", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_r_fullscreen, 3, "Play QUAKE LIVE windowed, fullscreen, or borderless fullscreen, which alt-tabs instantly and never changes the screen mode.", 1},
@@ -367,6 +370,7 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_WEAPONS, "Show Actual Shotgun Pattern", "cg_trueshotgun", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Choose to see a visually nice looking spread or the accurate pattern.", 0},
     {ST_TAB_WEAPONS, "Rail Style", "cg_railstyle", ST_SELECT, 1.0f, 2.0f, 0.0f, stOpts_cg_railstyle, 2, "Customize the railgun trail effect.", 0},
     {ST_TAB_WEAPONS, "Rail Color", "color1", ST_PALETTE, 1.0f, 27.0f, 0.0f, NULL, 0, "Color of your rail beam. The last color in the palette is black.", 0},
+    {ST_TAB_WEAPONS, "Lightning Gun Color", "cg_lightningColor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "Tint color of the lightning gun beam. White keeps the default beam color.", 0},
     {ST_TAB_WEAPONS, "Rail Disc Color", "color2", ST_PALETTE, 1.0f, 27.0f, 0.0f, NULL, 0, "Color of your rail disc or spiral. The last color in the palette is black.", 0},
     {ST_TAB_WEAPONS, "Rail Trail Time", "cg_railtrailtime", ST_RANGE, 0.0f, 2000.0f, 100.0f, NULL, 0, "Length of time the rail trail lingers.", 0},
     {ST_TAB_WEAPONS, "Rail Impact Size", "cg_railimpactscale", ST_RANGE, 0.0f, 2.0f, 0.1f, NULL, 0, "Size of the ripple and dot where a rail hits a wall. 1 is the standard size, 0 hides it. The hit sound stays.", 0},
@@ -389,6 +393,7 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_WEAPONS, "Chaingun", "cg_weaponconfig_cg", ST_INPUT, 0.0f, 0.0f, 0.0f, NULL, 0, "The cg weapon config will be applied when the chaingun is selected.", 1},
     {ST_TAB_WEAPONS, "Prox Launcher", "cg_weaponconfig_pl", ST_INPUT, 0.0f, 0.0f, 0.0f, NULL, 0, "The pl weapon config will be applied when the proximity launcher is selected.", 1},
     {ST_TAB_VIDEO, "Video", NULL, ST_HEADING, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, -1},
+    {ST_TAB_VIDEO, "Video Preset", "r_videoPreset", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_r_videopreset, 6, "Video quality preset. Sets texture detail/filtering, antialiasing, anisotropy, lighting, shadows, sky, water warp, post-process, bloom and vignette. Resolution, display mode, brightness and FOV stay unchanged. Press Apply video settings to restart the renderer.", 0},
     {ST_TAB_VIDEO, "Full Mode (Resolution)", "r_mode", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_r_mode, 18, "Choose the video resolution.", 0},
     {ST_TAB_VIDEO, "Windowed Mode (Resolution)", "r_windowedmode", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_r_windowedmode, 18, "Window size when Play Fullscreen is off. Desktop matches your screen; Custom uses r_windowedWidth and r_windowedHeight.", 0},
     {ST_TAB_VIDEO, "Display Refresh", "r_displayrefresh", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_r_displayrefresh, 4, "Optional display refresh settings.", 0},
@@ -472,6 +477,8 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_SPECTATING, "Duel Health Bars", "cg_specduelhealtharmor", ST_SELECT, 0.0f, 3.0f, 0.0f, stOpts_cg_specduelhealtharmor, 4, "Displays both players' health and armor bars while spectating a duel. Segmented divides each bar into four equal sections.", 1},
     {ST_TAB_SPECTATING, "Duel Bars by Health", "cg_specduelhealthcolor", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Colors the duel bars according to each player's health instead of using gold.", 1},
     {ST_TAB_STREAMING, "Streaming", NULL, ST_HEADING, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, -1},
+    {ST_TAB_STREAMING, "Twitch Chat", "cl_twitchChat", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Show Twitch chat messages from your channel on the local HUD.", 0},
+    {ST_TAB_STREAMING, "Twitch Channel", "cl_twitchChannel", ST_INPUT, 0.0f, 0.0f, 0.0f, NULL, 0, "Twitch channel name to connect to (without # or URL).", 0},
     {ST_TAB_STREAMING, "Streamer Mode", "cl_streamermode", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Share live match data with OBS and other tools, and keep the last seconds of gameplay available for replay.", 0},
     {ST_TAB_STREAMING, "Data Port", "cl_streamerport", ST_INPUT, 0.0f, 0.0f, 0.0f, NULL, 0, "Live data is served at http://127.0.0.1:port/events. Change the port if another program is using it.", 0},
     {ST_TAB_STREAMING, "Data Rate", "cl_streamerrate", ST_RANGE, 1.0f, 60.0f, 1.0f, NULL, 0, "How many times per second live data is sent.", 0},

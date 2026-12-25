@@ -369,6 +369,15 @@ static void ProjectDlightTexture(void) {
     }
 }
 
+static qboolean R_LightningUsesEntityColor(int rgbGen) {
+    switch (rgbGen) {
+        case CGEN_ENTITY:
+        case CGEN_ONE_MINUS_ENTITY:
+            return qtrue;
+        default:
+            return qfalse;
+    }
+}
 static void ComputeShaderColors(shaderStage_t* pStage, vec4_t baseColor, vec4_t vertColor, int blend) {
     fog_t* fog;
 
@@ -499,6 +508,20 @@ static void ComputeShaderColors(shaderStage_t* pStage, vec4_t baseColor, vec4_t 
             baseColor[3] = 1.0f;
             vertColor[3] = 0.0f;
             break;
+    }
+
+    if (backEnd.currentEntity && backEnd.currentEntity->e.reType == RT_LIGHTNING &&
+        !R_LightningUsesEntityColor(pStage->rgbGen)) {
+        const byte *rgba = (const byte *)backEnd.currentEntity->e.shaderRGBA;
+        if (rgba[0] || rgba[1] || rgba[2] || rgba[3]) {
+            const float tint[3] = { rgba[0] / 255.0f, rgba[1] / 255.0f, rgba[2] / 255.0f };
+            baseColor[0] *= tint[0];
+            baseColor[1] *= tint[1];
+            baseColor[2] *= tint[2];
+            vertColor[0] *= tint[0];
+            vertColor[1] *= tint[1];
+            vertColor[2] *= tint[2];
+        }
     }
 
 #if 0

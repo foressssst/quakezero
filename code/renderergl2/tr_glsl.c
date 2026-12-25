@@ -458,6 +458,113 @@ static void GLSL_LinkProgram(GLuint program) {
     }
 }
 
+
+
+typedef struct {
+	char magic[8];
+	unsigned int format;
+	unsigned int size;
+} glslProgramCacheHeader_t;
+
+#define GLSL_PROGRAM_CACHE_MAGIC "QGLCACHE"
+#define GLSL_PROGRAM_CACHE_MAX_SIZE (16 * 1024 * 1024)
+
+static unsigned int GLSL_HashString(unsigned int hash, const char *s) {
+	const unsigned char *p = (const unsigned char *)s;
+	while (*p) {
+		hash ^= *p++;
+		hash *= 16777619u;
+	}
+	return hash;
+}
+
+static unsigned int GLSL_HashInt(unsigned int hash, int value) {
+	unsigned int v = (unsigned int)value;
+	hash ^= v & 0xff; hash *= 16777619u;
+	hash ^= (v >> 8) & 0xff; hash *= 16777619u;
+	hash ^= (v >> 16) & 0xff; hash *= 16777619u;
+	hash ^= (v >> 24) & 0xff; hash *= 16777619u;
+	return hash;
+}
+
+static qboolean GLSL_ProgramBinarySupported(void) {
+	return (qboolean)(qglGetProgramBinary && qglProgramBinary && qglProgramParameteri);
+}
+
+static void GLSL_ProgramCacheName(const char *name, int attribs, const char *vpCode, const char *fpCode, char *out, int outSize) {
+	unsigned int hash = 2166136261u;
+	const char *renderer = (const char *)qglGetString(GL_RENDERER);
+	const char *version = (const char *)qglGetString(GL_VERSION);
+	hash = GLSL_HashString(hash, name);
+	hash = GLSL_HashInt(hash, attribs);
+	hash = GLSL_HashInt(hash, (int)strlen(vpCode));
+	hash = GLSL_HashString(hash, vpCode);
+	hash = GLSL_HashInt(hash, fpCode ? (int)strlen(fpCode) : 0);
+	hash = GLSL_HashString(hash, fpCode ? fpCode : "");
+	hash = GLSL_HashString(hash, renderer ? renderer : "");
+	hash = GLSL_HashString(hash, version ? version : "");
+	hash = GLSL_HashString(hash, PRODUCT_VERSION);
+	Com_sprintf(out, outSize, "glslcache/%08x.bin", hash);
+}
+
+static qboolean GLSL_LoadProgramBinary(shaderProgram_t *program, const char *cacheName) {
+	glslProgramCacheHeader_t header;
+	byte *buf;
+	int len;
+	GLint status = 0;
+
+	len = ri.FS_ReadCacheFile(cacheName, (void **)&buf);
+	if (len <= (int)sizeof(header) || !buf) {
+		if (buf) ri.FS_FreeFile(buf);
+		return qfalse;
+	}
+	Com_Memcpy(&header, buf, sizeof(header));
+	if (memcmp(header.magic, GLSL_PROGRAM_CACHE_MAGIC, sizeof(header.magic)) != 0 ||
+		header.size == 0 || header.size > GLSL_PROGRAM_CACHE_MAX_SIZE ||
+		len != (int)(sizeof(header) + header.size)) {
+		ri.FS_FreeFile(buf);
+		return qfalse;
+	}
+
+	qglProgramBinary(program->program, header.format, buf + sizeof(header), header.size);
+	ri.FS_FreeFile(buf);
+	qglGetProgramiv(program->program, GL_LINK_STATUS, &status);
+	if (!status) {
+		ri.Printf(PRINT_DEVELOPER, "GLSL_LoadProgramBinary: stale cache for %s\n", program->name);
+		return qfalse;
+	}
+	ri.Printf(PRINT_DEVELOPER, "GLSL_LoadProgramBinary: loaded %s\n", cacheName);
+	return qtrue;
+}
+
+static void GLSL_SaveProgramBinary(shaderProgram_t *program, const char *cacheName) {
+	glslProgramCacheHeader_t header;
+	GLint len = 0;
+	GLint status = 0;
+	byte *buf;
+	GLenum format = 0;
+
+	qglGetProgramiv(program->program, GL_LINK_STATUS, &status);
+	if (!status) return;
+	qglGetProgramiv(program->program, GL_PROGRAM_BINARY_LENGTH, &len);
+	if (len <= 0 || len > GLSL_PROGRAM_CACHE_MAX_SIZE) return;
+
+	buf = (byte *)ri.Malloc(sizeof(header) + len);
+	if (!buf) return;
+	qglGetProgramBinary(program->program, len, &len, &format, buf + sizeof(header));
+	if (len <= 0) {
+		ri.Free(buf);
+		return;
+	}
+	Com_Memcpy(header.magic, GLSL_PROGRAM_CACHE_MAGIC, sizeof(header.magic));
+	header.format = (unsigned int)format;
+	header.size = (unsigned int)len;
+	Com_Memcpy(buf, &header, sizeof(header));
+	ri.FS_WriteCacheFile(cacheName, buf, (int)(sizeof(header) + len));
+	ri.Free(buf);
+	ri.Printf(PRINT_DEVELOPER, "GLSL_SaveProgramBinary: saved %s (%d bytes)\n", cacheName, len);
+}
+
 static void GLSL_ShowProgramUniforms(GLuint program) {
     int i, count, size;
     GLenum type;
@@ -473,6 +580,9 @@ static void GLSL_ShowProgramUniforms(GLuint program) {
 }
 
 static int GLSL_InitGPUShader2(shaderProgram_t* program, const char* name, int attribs, const char* vpCode, const char* fpCode) {
+    char cacheName[MAX_OSPATH];
+    qboolean useCache = qfalse;
+
     ri.Printf(PRINT_DEVELOPER, "------- GPU shader -------\n");
 
     if (strlen(name) >= MAX_QPATH) {
@@ -483,6 +593,17 @@ static int GLSL_InitGPUShader2(shaderProgram_t* program, const char* name, int a
 
     program->program = qglCreateProgram();
     program->attribs = attribs;
+
+    if (GLSL_ProgramBinarySupported()) {
+        GLSL_ProgramCacheName(name, attribs, vpCode, fpCode, cacheName, sizeof(cacheName));
+        if (GLSL_LoadProgramBinary(program, cacheName)) {
+            return 1;
+        }
+        useCache = qtrue;
+        /* stale/absent cache: rebuild program */
+        qglDeleteProgram(program->program);
+        program->program = qglCreateProgram();
+    }
 
     if (!(GLSL_CompileGPUShader(program->program, &program->vertexShader, vpCode, strlen(vpCode), GL_VERTEX_SHADER))) {
         ri.Printf(PRINT_ALL, "GLSL_InitGPUShader2: Unable to load \"%s\" as GL_VERTEX_SHADER\n", name);
@@ -537,7 +658,19 @@ static int GLSL_InitGPUShader2(shaderProgram_t* program, const char* name, int a
     if (attribs & ATTR_TANGENT2)
         qglBindAttribLocation(program->program, ATTR_INDEX_TANGENT2, "attr_Tangent2");
 
+    if (useCache) {
+        qglProgramParameteri(program->program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+    }
+
     GLSL_LinkProgram(program->program);
+
+    if (useCache) {
+        GLint status = 0;
+        qglGetProgramiv(program->program, GL_LINK_STATUS, &status);
+        if (status) {
+            GLSL_SaveProgramBinary(program, cacheName);
+        }
+    }
 
     return 1;
 }

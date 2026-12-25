@@ -339,8 +339,8 @@ static void R_InitExtensions( void )
 
 	if ( glConfig.maxTextureSize <= 0 )
 		glConfig.maxTextureSize = 0;
-	else if ( glConfig.maxTextureSize > 2048 )
-		glConfig.maxTextureSize = 2048;
+	else if ( glConfig.maxTextureSize > MAX_TEXTURE_SIZE )
+		glConfig.maxTextureSize = MAX_TEXTURE_SIZE;
 
 	if ( !r_allowExtensions->integer )
 	{

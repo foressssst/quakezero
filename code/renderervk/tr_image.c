@@ -248,14 +248,20 @@ static void ResampleTexture( unsigned *in, int inwidth, int inheight, unsigned *
 	int		i, j;
 	unsigned	*inrow, *inrow2;
 	unsigned	frac, fracstep;
-	unsigned	p1[MAX_TEXTURE_SIZE];
-	unsigned	p2[MAX_TEXTURE_SIZE];
+	unsigned	*p1, *p2;
 	byte		*pix1, *pix2, *pix3, *pix4;
 
-	if ( outwidth > ARRAY_LEN( p1 ) )
+	if ( outwidth <= 0 || outwidth > MAX_TEXTURE_SIZE )
 		ri.Error( ERR_DROP, "ResampleTexture: max width" );
 
-	fracstep = inwidth * 0x10000 / outwidth;
+	p1 = malloc( outwidth * sizeof( unsigned ) );
+	p2 = malloc( outwidth * sizeof( unsigned ) );
+	if ( !p1 || !p2 ) {
+		free( p1 );
+		free( p2 );
+		ri.Error( ERR_DROP, "ResampleTexture: out of memory" );
+	}
+fracstep = inwidth * 0x10000 / outwidth;
 
 	frac = fracstep>>2;
 	for ( i=0 ; i<outwidth ; i++ ) {
@@ -282,6 +288,8 @@ static void ResampleTexture( unsigned *in, int inwidth, int inheight, unsigned *
 			((byte *)(out+j))[3] = (pix1[3] + pix2[3] + pix3[3] + pix4[3])>>2;
 		}
 	}
+	free( p1 );
+	free( p2 );
 }
 
 static void R_LightScaleTexture( byte *in, int inwidth, int inheight, qboolean only_gamma )

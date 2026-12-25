@@ -1111,8 +1111,8 @@ void R_Register(void) {
     r_ext_direct_state_access = ri.Cvar_Get("r_ext_direct_state_access", "1", CVAR_ARCHIVE | CVAR_LATCH);
 
     r_ext_texture_filter_anisotropic = ri.Cvar_Get("r_ext_texture_filter_anisotropic",
-                                                   "0", CVAR_ARCHIVE | CVAR_LATCH);
-    r_ext_max_anisotropy = ri.Cvar_Get("r_ext_max_anisotropy", "2", CVAR_ARCHIVE | CVAR_LATCH);
+                                                   "1", CVAR_ARCHIVE | CVAR_LATCH);
+    r_ext_max_anisotropy = ri.Cvar_Get("r_ext_max_anisotropy", "8", CVAR_ARCHIVE | CVAR_LATCH);
 
     r_picmip = ri.Cvar_Get("r_picmip", "0", CVAR_ARCHIVE | CVAR_LATCH | CVAR_REPLICATE | CVAR_USERSAVE);
     r_picmipExplosions = ri.Cvar_Get("r_picmipExplosions", "0", CVAR_ARCHIVE | CVAR_LATCH);
@@ -1212,7 +1212,7 @@ void R_Register(void) {
     r_ignoreDstAlpha = ri.Cvar_Get("r_ignoreDstAlpha", "1", CVAR_ARCHIVE | CVAR_LATCH);
 
     r_displayRefresh = ri.Cvar_Get("r_displayRefresh", "0", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE);
-    ri.Cvar_CheckRange(r_displayRefresh, 0, 200, qtrue);
+    ri.Cvar_CheckRange(r_displayRefresh, 0, 500, qtrue);
     r_fullbright = ri.Cvar_Get("r_fullbright", "0", CVAR_ARCHIVE | CVAR_LATCH | CVAR_REPLICATE | CVAR_USERSAVE);
     r_mapOverBrightBits = ri.Cvar_Get("r_mapOverBrightBits", "2", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE);
     r_mapOverBrightCap = ri.Cvar_GetRange("r_mapOverBrightCap", "255", "0", "255", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE);

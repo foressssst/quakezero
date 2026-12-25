@@ -62,7 +62,82 @@ static void ST_BuildAudioDevices(void) {
     }
 }
 
+
+#define ST_MAX_REFRESH_RATES 64
+static stOption_t stRefreshRateOptions[ST_MAX_REFRESH_RATES + 1];
+static char stRefreshRateLabels[ST_MAX_REFRESH_RATES][16];
+static char stRefreshRateValues[ST_MAX_REFRESH_RATES][8];
+static int stRefreshRateCount;
+
+static qboolean ST_IsRefreshCvar(const stCvar_t *cv) {
+	return cv && cv->cvar && !Q_stricmp(cv->cvar, "r_displayrefresh");
+}
+
+static void ST_RefreshDisplayRates(void) {
+	char buf[MAX_STRING_CHARS];
+	char *tok, *ctx;
+	int i;
+	static const int defaults[] = { 50, 59, 60, 70, 72, 75, 100, 120, 144, 165, 200, 240, 300, 360, 390, 480, 500 };
+
+	stRefreshRateOptions[0].label = "Automatic";
+	stRefreshRateOptions[0].value = "0";
+	stRefreshRateCount = 1;
+
+	trap_Cvar_VariableStringBuffer("r_availableRefresh", buf, sizeof(buf));
+	if (!buf[0]) {
+		int j;
+		for (j = 0; j < (int)(sizeof(defaults)/sizeof(defaults[0])) && stRefreshRateCount < ST_MAX_REFRESH_RATES; j++) {
+			Com_sprintf(stRefreshRateValues[stRefreshRateCount], sizeof(stRefreshRateValues[0]), "%d", defaults[j]);
+			Com_sprintf(stRefreshRateLabels[stRefreshRateCount], sizeof(stRefreshRateLabels[0]), "%d Hz", defaults[j]);
+			stRefreshRateOptions[stRefreshRateCount].label = stRefreshRateLabels[stRefreshRateCount];
+			stRefreshRateOptions[stRefreshRateCount].value = stRefreshRateValues[stRefreshRateCount];
+			stRefreshRateCount++;
+		}
+		return;
+	}
+
+	tok = buf;
+	while (*tok) {
+		int hz;
+		qboolean exists = qfalse;
+		while (*tok == ' ' || *tok == '\t' || *tok == '\r' || *tok == '\n') tok++;
+		if (!*tok) break;
+		hz = atoi(tok);
+		while (*tok && *tok != ' ' && *tok != '\t' && *tok != '\r' && *tok != '\n') tok++;
+		if (hz <= 0 || hz > 1000) continue;
+		for (i = 1; i < stRefreshRateCount; i++) {
+			if (atoi(stRefreshRateOptions[i].value) == hz) { exists = qtrue; break; }
+		}
+		if (exists || stRefreshRateCount >= ST_MAX_REFRESH_RATES) continue;
+		Com_sprintf(stRefreshRateValues[stRefreshRateCount], sizeof(stRefreshRateValues[0]), "%d", hz);
+		Com_sprintf(stRefreshRateLabels[stRefreshRateCount], sizeof(stRefreshRateLabels[0]), "%d Hz", hz);
+		stRefreshRateOptions[stRefreshRateCount].label = stRefreshRateLabels[stRefreshRateCount];
+		stRefreshRateOptions[stRefreshRateCount].value = stRefreshRateValues[stRefreshRateCount];
+		stRefreshRateCount++;
+	}
+	{
+		char cur[16];
+		int hz;
+		qboolean exists = qfalse;
+		trap_Cvar_VariableStringBuffer("r_displayRefresh", cur, sizeof(cur));
+		hz = atoi(cur);
+		if (hz > 0) {
+			for (i = 1; i < stRefreshRateCount; i++) if (atoi(stRefreshRateOptions[i].value) == hz) { exists = qtrue; break; }
+			if (!exists && stRefreshRateCount < ST_MAX_REFRESH_RATES) {
+				Com_sprintf(stRefreshRateValues[stRefreshRateCount], sizeof(stRefreshRateValues[0]), "%d", hz);
+				Com_sprintf(stRefreshRateLabels[stRefreshRateCount], sizeof(stRefreshRateLabels[0]), "%d Hz", hz);
+				stRefreshRateOptions[stRefreshRateCount].label = stRefreshRateLabels[stRefreshRateCount];
+				stRefreshRateOptions[stRefreshRateCount].value = stRefreshRateValues[stRefreshRateCount];
+				stRefreshRateCount++;
+			}
+		}
+	}
+}
+
 static const stOption_t* ST_Options(const stCvar_t* cv) {
+    if (ST_IsRefreshCvar(cv)) {
+        return stRefreshRateOptions;
+    }
     if (cv->widget == ST_AUDIODEVICE) {
         return stAudioOptions;
     }
@@ -250,12 +325,14 @@ static void ST_Read(int i) {
     trap_Cvar_LatchedVariableStringBuffer(stCvars[i].cvar, st.values[i], sizeof(st.values[i]));
 }
 
+static void ST_ReadVideoPresetRow(void);
 static void ST_ReadAll(void) {
     int i;
 
     for (i = 0; i < ST_NUM_CVARS; i++) {
         ST_Read(i);
     }
+    ST_ReadVideoPresetRow();
 }
 
 typedef struct {
@@ -339,7 +416,79 @@ static void ST_ApplyCrosshairPreset(int index) {
     ST_ReadAll();
 }
 
+static const struct {
+	const char *name;
+	const char *value;
+} stVideoPresetCvars[] = {
+	{ "r_vertexlight", NULL },
+	{ "r_picmip", NULL },
+	{ "r_texturemode", NULL },
+	{ "r_ext_multisample", NULL },
+	{ "r_ext_texture_filter_anisotropic", NULL },
+	{ "r_ext_max_anisotropy", NULL },
+	{ "r_dynamiclight", NULL },
+	{ "cg_shadows", NULL },
+	{ "r_fastsky", NULL },
+	{ "cg_waterwarp", NULL },
+	{ "r_enablepostprocess", NULL },
+	{ "r_enablecolorcorrect", NULL },
+	{ "r_enablebloom", NULL },
+	{ "cg_vignette", NULL },
+};
+static const char *const stVideoPresets[][14] = {
+	/* Low */      { "1", "8", "GL_NEAREST_MIPMAP_NEAREST", "0", "0", "2",  "0", "0", "1", "0", "0", "0", "0", "0" },
+	/* Medium */   { "0", "2", "GL_LINEAR_MIPMAP_NEAREST",  "0", "1", "4",  "1", "1", "0", "1", "1", "1", "0", "0" },
+	/* High */     { "0", "0", "GL_LINEAR_MIPMAP_LINEAR",   "2", "1", "8",  "1", "1", "0", "1", "1", "1", "1", "1" },
+	/* VeryHigh */ { "0", "0", "GL_LINEAR_MIPMAP_LINEAR",   "4", "1", "16", "1", "1", "0", "1", "1", "1", "1", "1" },
+	/* Ultra */    { "0", "0", "GL_LINEAR_MIPMAP_LINEAR",   "4", "1", "16", "1", "1", "0", "1", "1", "1", "2", "1" },
+};
+
+static int ST_VideoPresetDetect(void) {
+	int p, c;
+	char buf[256];
+	for (p = 0; p < 5; p++) {
+		for (c = 0; c < 14; c++) {
+			trap_Cvar_VariableStringBuffer(stVideoPresetCvars[c].name, buf, sizeof(buf));
+			if (Q_stricmp(buf, stVideoPresets[p][c])) {
+				break;
+			}
+		}
+		if (c == 14) {
+			return p;
+		}
+	}
+	return -1;
+}
+
+static void ST_ReadVideoPresetRow(void) {
+	int i;
+	for (i = 0; i < ST_NUM_CVARS; i++) {
+		if (stCvars[i].cvar && !Q_stricmp(stCvars[i].cvar, "r_videoPreset")) {
+			int p = ST_VideoPresetDetect();
+			if (p >= 0) Com_sprintf(st.values[i], sizeof(st.values[i]), "%d", p);
+			else Q_strncpyz(st.values[i], "-1", sizeof(st.values[i]));
+			return;
+		}
+	}
+}
+
+static void ST_ApplyVideoPreset(int preset) {
+	int c;
+	if (preset < 0 || preset >= 5) return;
+	for (c = 0; c < 14; c++) {
+		trap_Cvar_Set(stVideoPresetCvars[c].name, stVideoPresets[preset][c]);
+	}
+}
 static void ST_Set(int i, const char* value) {
+    if (stCvars[i].cvar && !Q_stricmp(stCvars[i].cvar, "r_videoPreset")) {
+        int preset = atoi(value);
+        if (preset >= 0) {
+            ST_ApplyVideoPreset(preset);
+            ST_ReadAll();
+        }
+        ST_ReadVideoPresetRow();
+        return;
+    }
     trap_Cvar_Set(stCvars[i].cvar, value);
     if (value != st.values[i]) {
         Q_strncpyz(st.values[i], value, sizeof(st.values[i]));
@@ -347,8 +496,8 @@ static void ST_Set(int i, const char* value) {
     if (stCvars[i].cvar && !Q_stricmp(stCvars[i].cvar, "cg_crosshairpreset")) {
         ST_ApplyCrosshairPreset(atoi(value));
     }
+    ST_ReadVideoPresetRow();
 }
-
 static int ST_StepDecimals(const stCvar_t* cv) {
     double scaled = cv->step;
     int decimals;
@@ -1876,6 +2025,9 @@ static float ST_MenuLayout(int i, float w, float* cellW, float* cellH, int* perR
 }
 
 static int ST_OptionCount(int i) {
+    if (ST_IsRefreshCvar(&stCvars[i])) {
+        return stRefreshRateCount;
+    }
     switch (stCvars[i].widget) {
         case ST_PALETTE:
             if (stCvars[i].cvar && (!Q_stricmp(stCvars[i].cvar, "color1") || !Q_stricmp(stCvars[i].cvar, "color2"))) {
@@ -2340,6 +2492,9 @@ static void ST_DrawBindDialog(void) {
 }
 
 static void ST_OpenSelect(int i) {
+    if (ST_IsRefreshCvar(&stCvars[i])) {
+        ST_RefreshDisplayRates();
+    }
     const stCvar_t* cv = &stCvars[i];
     const stOption_t* options;
     int k, chosen = -1;

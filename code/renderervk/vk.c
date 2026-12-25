@@ -4725,9 +4725,59 @@ void vk_initialize( void )
 
 	{
 		VkPipelineCacheCreateInfo ci;
+		VkPhysicalDeviceProperties props;
+		byte *cacheData = NULL;
+		int cacheLen = 0;
+		qboolean cacheValid = qfalse;
+		char cacheName[MAX_OSPATH];
+		unsigned int hash = 2166136261u;
+		const char *p;
+
+		Com_Memset(&props, 0, sizeof(props));
+		qvkGetPhysicalDeviceProperties(vk.physical_device, &props);
+
+		/* name based on device + driver + uuid */
+		for (p = props.deviceName; p && *p; p++) { hash ^= (unsigned char)*p; hash *= 16777619u; }
+		hash ^= (unsigned int)props.vendorID; hash *= 16777619u;
+		hash ^= (unsigned int)props.deviceID; hash *= 16777619u;
+		hash ^= (unsigned int)props.driverVersion; hash *= 16777619u;
+		for (p = (const char*)props.pipelineCacheUUID; p && p < (const char*)props.pipelineCacheUUID + VK_UUID_SIZE; p++) { hash ^= (unsigned char)*p; hash *= 16777619u; }
+		for (p = PRODUCT_VERSION; p && *p; p++) { hash ^= (unsigned char)*p; hash *= 16777619u; }
+		Com_sprintf(cacheName, sizeof(cacheName), "vulkan_pipeline_%08x.bin", hash);
+
+		cacheLen = ri.FS_ReadCacheFile(cacheName, (void**)&cacheData);
+		if (cacheLen > (int)sizeof(VkPipelineCacheHeaderVersionOne) && cacheData) {
+			const VkPipelineCacheHeaderVersionOne *hdr = (const VkPipelineCacheHeaderVersionOne*)cacheData;
+			if (hdr->headerSize >= sizeof(VkPipelineCacheHeaderVersionOne) &&
+				hdr->headerSize <= (uint32_t)cacheLen &&
+				hdr->vendorID == props.vendorID &&
+				hdr->deviceID == props.deviceID &&
+				!memcmp(hdr->pipelineCacheUUID, props.pipelineCacheUUID, VK_UUID_SIZE)) {
+				cacheValid = qtrue;
+			} else {
+				ri.Printf(PRINT_ALL, "Vulkan pipeline cache invalid, rebuilding: %s\n", cacheName);
+			}
+		}
+
 		Com_Memset( &ci, 0, sizeof( ci ) );
 		ci.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
-		VK_CHECK( qvkCreatePipelineCache( vk.device, &ci, NULL, &vk.pipelineCache ) );
+		if (cacheValid) {
+			ci.initialDataSize = cacheLen;
+			ci.pInitialData = cacheData;
+		}
+		{
+			VkResult res = qvkCreatePipelineCache( vk.device, &ci, NULL, &vk.pipelineCache );
+			if (res != VK_SUCCESS && cacheValid) {
+				ri.Printf(PRINT_ALL, "Vulkan pipeline cache create failed with cached data, retrying empty\n");
+				ci.initialDataSize = 0;
+				ci.pInitialData = NULL;
+				res = qvkCreatePipelineCache( vk.device, &ci, NULL, &vk.pipelineCache );
+			}
+			VK_CHECK(res);
+		}
+		if (cacheData) {
+			ri.FS_FreeFile(cacheData);
+		}
 	}
 
 	vk.renderPassIndex = RENDER_PASS_MAIN;
@@ -4975,7 +5025,7 @@ void vk_shutdown( refShutdownCode_t code )
 
 	vk_destroy_swapchain();
 
-	if ( vk.pipelineCache != VK_NULL_HANDLE ) {
+		if ( vk.pipelineCache != VK_NULL_HANDLE ) {
 		qvkDestroyPipelineCache( vk.device, vk.pipelineCache, NULL );
 		vk.pipelineCache = VK_NULL_HANDLE;
 	}
