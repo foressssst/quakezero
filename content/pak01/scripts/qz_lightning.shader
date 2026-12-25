@@ -337,3 +337,26 @@ lightningBoltNew7Faded
 		rgbgen wave sin 1 0.1 0 3
 	}
 }
+
+lightningBoltNew8Faded
+{
+	nopicmip
+	nomipmaps
+	cull none
+	{
+		map gfx/misc/qz-osp/lightning3pale.tga
+		alphagen entity
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen wave sin 1 0.5 0 7.1
+		tcmod scale 2 1
+		tcMod scroll -5 0
+	}
+	{
+		map gfx/misc/qz-osp/lightning3pale.tga
+		alphagen entity
+		blendfunc GL_SRC_ALPHA GL_ONE
+		rgbgen wave sin 1 0.8 0 8.1
+		tcmod scale -1.3 -1
+		tcMod scroll -7.2 0
+	}
+}
