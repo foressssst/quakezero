@@ -2321,7 +2321,7 @@ static void Com_WriteSplitConfigMode(const char* hwName, const char* repName, in
 }
 
 void Com_WriteSplitConfig(const char* hwName, const char* repName) {
-    Com_WriteSplitConfigMode(hwName, repName, CVAR_WRITE_ARCHIVE);
+    Com_WriteSplitConfigMode(hwName, repName, CVAR_WRITE_ALL);
 }
 
 static int com_configWaitSince;
@@ -2379,7 +2379,7 @@ void Com_WriteConfig_f(void) {
         Q_strncpyz(repfilename, Cmd_Argv(2), sizeof(repfilename));
         COM_DefaultExtension(repfilename, sizeof(repfilename), ".cfg");
         Com_Printf("Writing hardware cfg %s. Replicated cfg %s\n", filename, repfilename);
-        Com_WriteSplitConfigMode(filename, repfilename, CVAR_WRITE_ALL);
+        Com_WriteSplitConfig(filename, repfilename);
     } else {
         Com_Printf("Writing %s.\n", filename);
         Com_WriteConfigToFile(filename);
