@@ -3694,7 +3694,6 @@ void CL_Frame(int msec) {
         }
         CL_DemoWindowFrame();
         CL_StreamerFrame();
-        CL_TwitchFrame();
         CL_ReplayFrame();
 
         CL_MatchReportFrame();
@@ -4446,7 +4445,6 @@ void CL_Init(void) {
     CL_VideoInit();
     CL_DemoWindowInit();
     CL_StreamerInit();
-    CL_TwitchInit();
     CL_ReplayInit();
     Cmd_AddCommand("demowindow", CL_DemoWindow_f);
     Cmd_SetCommandCompletionFunc("demowindow", CL_CompleteDemoName);
@@ -4513,7 +4511,6 @@ void CL_Init(void) {
 
 void CL_Shutdown(char* finalmsg, qboolean disconnect, qboolean quit) {
     CL_DemoWindowShutdown();
-    CL_TwitchShutdown();
     CL_StreamerShutdown();
     CL_ReplayShutdown();
     static qboolean recursive = qfalse;

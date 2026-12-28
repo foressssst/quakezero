@@ -532,7 +532,6 @@ typedef struct {
     int startTime;
     int endTime;
     int teamOnly;
-    qboolean twitch;
     int fadeTime;
     int sender;
     uint64_t steamId;
@@ -760,8 +759,6 @@ typedef struct {
     int teamConfigRun;
     int weaponAnimation;
     int weaponAnimationTime;
-    qboolean weaponInspect;
-    int weaponInspectTime;
 
     float damageTime;
     float damageX, damageY, damageValue;
@@ -1979,9 +1976,6 @@ void CG_TestModelNextSkin_f(void);
 void CG_TestModelPrevSkin_f(void);
 void CG_ZoomDown_f(void);
 void CG_ZoomUp_f(void);
-void CG_InspectDown_f(void);
-void CG_InspectUp_f(void);
-void CG_Inspect_f(void);
 void CG_AddBufferedSound(sfxHandle_t sfx);
 void CG_ResetAnnouncements(void);
 void CG_PlayFightSound(void);
