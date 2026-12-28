@@ -828,7 +828,7 @@ void Cvar_Reset_f(void) {
     Cvar_Reset(Cmd_Argv(1));
 }
 
-void Cvar_WriteVariables(fileHandle_t f_hw, fileHandle_t f_rep, int clientOnly) {
+void Cvar_WriteVariables(fileHandle_t f_hw, fileHandle_t f_rep, int mode) {
     cvar_t* var;
     char buffer[2048];
     const char* value;
@@ -838,19 +838,22 @@ void Cvar_WriteVariables(fileHandle_t f_hw, fileHandle_t f_rep, int clientOnly) 
         if (!Q_stricmp(var->name, "password"))
             continue;
 
-        if (clientOnly) {
+        if (Cvar_IsUnknown(var))
+            continue;
+
+        if (mode == CVAR_WRITE_CLIENT) {
             if (!(var->flags & CVAR_USERSAVE))
                 continue;
             value = var->latchedString ? var->latchedString : var->string;
             if (!Q_stricmp(value, var->resetString))
                 continue;
+        } else if (mode == CVAR_WRITE_ALL) {
+            if (var->flags & (CVAR_ROM | CVAR_INIT | CVAR_SERVER_CREATED | CVAR_PROTECTED))
+                continue;
+        } else {
+            if (!((var->flags & CVAR_ARCHIVE) || (var->flags & CVAR_REPLICATE)))
+                continue;
         }
-
-        if (!((var->flags & CVAR_ARCHIVE) || (var->flags & CVAR_REPLICATE)))
-            continue;
-
-        if (Cvar_IsUnknown(var))
-            continue;
 
         value = var->factoryString ? var->factoryString : var->latchedString ? var->latchedString : var->string;
 

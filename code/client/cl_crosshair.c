@@ -418,7 +418,7 @@ void CL_CrosshairFrame(void) {
 }
 
 void CL_CrosshairInit(void) {
-    cl_crosshairShare = Cvar_Get("cl_crosshairShare", "1", CVAR_ARCHIVE);
+    cl_crosshairShare = Cvar_Get("cl_crosshairShare", "1", CVAR_ARCHIVE | CVAR_USERSAVE);
     cl_crosshairCode = Cvar_Get("cl_crosshairCode", "", CVAR_ROM);
     cl_crosshairShared = Cvar_Get("xh", "", CVAR_USERINFO | CVAR_ROM);
     xhLastCheck = cls.realtime - 1000;

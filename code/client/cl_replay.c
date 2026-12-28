@@ -793,7 +793,7 @@ void CL_ReplayFrame(void) {
 void CL_ReplayInit(void) {
     const char* render = getenv(RP_RENDER_ENV);
 
-    cl_replaySeconds = Cvar_Get("cl_replaySeconds", "20", CVAR_ARCHIVE);
+    cl_replaySeconds = Cvar_Get("cl_replaySeconds", "20", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_CheckRange(cl_replaySeconds, 5, RP_MAX_SECONDS, qtrue);
     Cmd_AddCommand("replay", CL_Replay_f);
     if (com_demoWindowParent && render && *render && !strpbrk(render, "\";\r\n/\\:") && !strstr(render, "..")) {

@@ -1111,8 +1111,8 @@ void R_Register(void) {
     r_ext_direct_state_access = ri.Cvar_Get("r_ext_direct_state_access", "1", CVAR_ARCHIVE | CVAR_LATCH);
 
     r_ext_texture_filter_anisotropic = ri.Cvar_Get("r_ext_texture_filter_anisotropic",
-                                                   "1", CVAR_ARCHIVE | CVAR_LATCH);
-    r_ext_max_anisotropy = ri.Cvar_Get("r_ext_max_anisotropy", "8", CVAR_ARCHIVE | CVAR_LATCH);
+                                                   "1", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE);
+    r_ext_max_anisotropy = ri.Cvar_Get("r_ext_max_anisotropy", "8", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE);
 
     r_picmip = ri.Cvar_Get("r_picmip", "0", CVAR_ARCHIVE | CVAR_LATCH | CVAR_REPLICATE | CVAR_USERSAVE);
     r_picmipExplosions = ri.Cvar_Get("r_picmipExplosions", "0", CVAR_ARCHIVE | CVAR_LATCH);
@@ -1124,7 +1124,7 @@ void R_Register(void) {
     r_colorbits = ri.Cvar_Get("r_colorbits", "32", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE);
     r_stencilbits = ri.Cvar_Get("r_stencilbits", "0", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE);
     r_depthbits = ri.Cvar_Get("r_depthbits", "0", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE);
-    r_ext_multisample = ri.Cvar_Get("r_ext_multisample", "0", CVAR_ARCHIVE | CVAR_LATCH);
+    r_ext_multisample = ri.Cvar_Get("r_ext_multisample", "0", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE);
     ri.Cvar_CheckRange(r_ext_multisample, 0, 4, qtrue);
     r_overBrightBits = ri.Cvar_Get("r_overBrightBits", "1", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE);
     r_ignorehwgamma = ri.Cvar_Get("r_ignorehwgamma", "0", CVAR_ARCHIVE | CVAR_LATCH);
@@ -1235,7 +1235,7 @@ void R_Register(void) {
     r_dynamiclight = ri.Cvar_Get("r_dynamicLight", "1", CVAR_ARCHIVE | CVAR_USERSAVE);
     r_dlightBacks = ri.Cvar_Get("r_dlightBacks", "1", CVAR_ARCHIVE);
     r_finish = ri.Cvar_Get("r_finish", "0", CVAR_ARCHIVE);
-    r_maxQueuedFrames = ri.Cvar_Get("r_maxQueuedFrames", "0", CVAR_ARCHIVE);
+    r_maxQueuedFrames = ri.Cvar_Get("r_maxQueuedFrames", "0", CVAR_ARCHIVE | CVAR_USERSAVE);
     r_textureMode = ri.Cvar_Get("r_textureMode", "GL_LINEAR_MIPMAP_LINEAR", CVAR_ARCHIVE | CVAR_USERSAVE);
 #ifdef __EMSCRIPTEN__
     r_swapInterval = ri.Cvar_Get("r_swapInterval", "1",

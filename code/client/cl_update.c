@@ -1582,7 +1582,7 @@ void CL_UpdateInit(void) {
 #ifndef _WIN32
     CL_UpdateCurlInit();
 #endif
-    cl_checkUpdates = Cvar_Get("cl_checkUpdates", "1", CVAR_ARCHIVE);
+    cl_checkUpdates = Cvar_Get("cl_checkUpdates", "1", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_Get("cl_updateVersion", "", CVAR_ROM);
     Cvar_Get("cl_updateName", "", CVAR_ROM);
     Cvar_Get("cl_updateStatus", "", CVAR_ROM);

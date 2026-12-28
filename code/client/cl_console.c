@@ -1185,39 +1185,39 @@ static void Con_ColorList_f(void) {
 void Con_Init(void) {
     int i;
 
-    con_background = Cvar_Get("con_background", "0", CVAR_ARCHIVE);
+    con_background = Cvar_Get("con_background", "0", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_CheckRange(con_background, 0, 1, qtrue);
 
-    con_height = Cvar_Get("con_height", "0.5", CVAR_ARCHIVE);
+    con_height = Cvar_Get("con_height", "0.5", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_CheckRange(con_height, 0.1f, 1.0f, qfalse);
 
     con_matchlimit = Cvar_Get("con_matchlimit", "16", 0);
 
     con_noprint = Cvar_Get("con_noprint", "0", 0);
 
-    con_opacity = Cvar_Get("con_opacity", "0.9", CVAR_ARCHIVE);
+    con_opacity = Cvar_Get("con_opacity", "0.9", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_CheckRange(con_opacity, 0.1f, 1.0f, qfalse);
 
-    con_scale = Cvar_Get("con_scale", "0.5", CVAR_ARCHIVE);
+    con_scale = Cvar_Get("con_scale", "0.5", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_CheckRange(con_scale, 0.5f, 3.0f, qfalse);
 
-    con_speed = Cvar_Get("con_speed", "3", CVAR_ARCHIVE);
+    con_speed = Cvar_Get("con_speed", "3", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_CheckRange(con_speed, 0.1f, 1000.0f, qfalse);
 
-    con_animate = Cvar_Get("con_animate", "1", CVAR_ARCHIVE);
+    con_animate = Cvar_Get("con_animate", "1", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_CheckRange(con_animate, 0, 1, qtrue);
 
-    con_timestamps = Cvar_Get("con_timestamps", "0", CVAR_ARCHIVE);
+    con_timestamps = Cvar_Get("con_timestamps", "0", CVAR_ARCHIVE | CVAR_USERSAVE);
 
-    con_style = Cvar_Get("con_style", "1", CVAR_ARCHIVE);
+    con_style = Cvar_Get("con_style", "1", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_CheckRange(con_style, 0, 1, qtrue);
 
-    con_drawHelp = Cvar_Get("con_drawHelp", "1", CVAR_ARCHIVE);
-    con_suggestions = Cvar_Get("con_suggestions", "0", CVAR_ARCHIVE);
+    con_drawHelp = Cvar_Get("con_drawHelp", "1", CVAR_ARCHIVE | CVAR_USERSAVE);
+    con_suggestions = Cvar_Get("con_suggestions", "0", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_SetHelp("con_suggestions", "show command and variable matches after two characters (Tab / Shift+Tab to cycle)");
     Cvar_CheckRange(con_drawHelp, 0, DRAWHELP_MAX, qtrue);
 
-    con_history = Cvar_Get("con_history", "1", CVAR_ARCHIVE);
+    con_history = Cvar_Get("con_history", "1", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_CheckRange(con_history, 0, 1, qtrue);
 
     cl_extendedColors = Cvar_Get("cl_extendedColors", "1", CVAR_ROM);
@@ -1228,7 +1228,7 @@ void Con_Init(void) {
         conColor_t* const c = &con_colors[i];
 
         Com_ParseHexColor(c->color, c->defaultValue, c->hasAlpha);
-        c->cvar = Cvar_Get(c->name, c->defaultValue, CVAR_ARCHIVE);
+        c->cvar = Cvar_Get(c->name, c->defaultValue, CVAR_ARCHIVE | CVAR_USERSAVE);
         c->modificationCount = -1;
         Cvar_SetHelp(c->name, c->help);
     }

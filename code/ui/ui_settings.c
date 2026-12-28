@@ -487,6 +487,8 @@ static void ST_ApplyVideoPreset(int preset) {
 static void ST_Set(int i, const char* value) {
     if (stCvars[i].cvar && !Q_stricmp(stCvars[i].cvar, "r_videoPreset")) {
         int preset = atoi(value);
+        trap_Cvar_Set(stCvars[i].cvar, value);
+        Q_strncpyz(st.values[i], value, sizeof(st.values[i]));
         if (preset >= 0) {
             ST_ApplyVideoPreset(preset);
             ST_ReadAll();

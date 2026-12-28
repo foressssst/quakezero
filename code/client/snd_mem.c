@@ -166,7 +166,7 @@ static void S_DecodeJob(void* data) {
 
 void S_AsyncLoadBegin(void) {
     if (!s_asyncLoad) {
-        s_asyncLoad = Cvar_Get("s_asyncLoad", "1", CVAR_ARCHIVE);
+        s_asyncLoad = Cvar_Get("s_asyncLoad", "1", CVAR_ARCHIVE | CVAR_USERSAVE);
     }
     S_AsyncLoadFinish();
     s_asyncActive = (qboolean)(Com_JobWorkers() > 0 && s_asyncLoad->integer);

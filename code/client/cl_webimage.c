@@ -793,8 +793,8 @@ static void CL_WebImage_ClearCache(void) {
 }
 
 void CL_WebImage_Init(void) {
-    cl_webImages = Cvar_Get("cl_webImages", "1", CVAR_ARCHIVE);
-    cl_webImageMaxKB = Cvar_Get("cl_webImageMaxKB", "8192", CVAR_ARCHIVE);
+    cl_webImages = Cvar_Get("cl_webImages", "1", CVAR_ARCHIVE | CVAR_USERSAVE);
+    cl_webImageMaxKB = Cvar_Get("cl_webImageMaxKB", "8192", CVAR_ARCHIVE | CVAR_USERSAVE);
     CL_WebImage_ClearCache();
 }
 

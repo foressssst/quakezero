@@ -578,10 +578,10 @@ void CL_StreamerInit(void) {
         stConns[i].sock = STRM_INVALID;
         stConns[i].kind = STRM_FREE;
     }
-    cl_streamerMode = Cvar_Get("cl_streamerMode", "0", CVAR_ARCHIVE);
-    cl_streamerPort = Cvar_Get("cl_streamerPort", "27970", CVAR_ARCHIVE);
+    cl_streamerMode = Cvar_Get("cl_streamerMode", "0", CVAR_ARCHIVE | CVAR_USERSAVE);
+    cl_streamerPort = Cvar_Get("cl_streamerPort", "27970", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_CheckRange(cl_streamerPort, 1, 65535, qtrue);
-    cl_streamerRate = Cvar_Get("cl_streamerRate", "10", CVAR_ARCHIVE);
+    cl_streamerRate = Cvar_Get("cl_streamerRate", "10", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_CheckRange(cl_streamerRate, 1, 60, qtrue);
     cl_streamerClients = Cvar_Get("cl_streamerClients", "0", CVAR_ROM);
 }

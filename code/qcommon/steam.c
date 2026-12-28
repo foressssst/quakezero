@@ -1345,7 +1345,7 @@ void Steam_Init(void) {
 }
 
 void Steam_PromptToStart(void) {
-    cvar_t* prompt = Cvar_Get("com_steamPrompt", "0", CVAR_ARCHIVE);
+    cvar_t* prompt = Cvar_Get("com_steamPrompt", "0", CVAR_ARCHIVE | CVAR_USERSAVE);
 
     if (st.clientUp || !prompt->integer || Cvar_VariableIntegerValue("com_build")) {
         return;

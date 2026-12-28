@@ -215,9 +215,9 @@ static const cmdHelp_t cmdHelp[] = {
                   "usage: touchFile <file>"},
     {"fs_openedList", "prints the files opened since the map started"},
     {"fs_referencedList", "prints the pk3s this match refers to"},
-    {"writeconfig", "writes the settings to a config file\n"
-                    "usage: writeconfig <name>"},
-    {"writeClientConfig", "writes the client's own settings to a config file\n"
+    {"writeconfig", "writes all variables to a config file\n"
+                    "usage: writeconfig <name> [<replicated cfg>]"},
+    {"writeClientConfig", "writes only the client's own settings to a config file\n"
                           "usage: writeClientConfig <name>"},
 
     {"vid_restart", "restarts the renderer, applying video settings"},

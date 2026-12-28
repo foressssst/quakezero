@@ -353,7 +353,7 @@ void S_Init(void) {
     s_announcerVolume = Cvar_Get("s_announcerVolume", "1.0", CVAR_ARCHIVE | CVAR_REPLICATE | CVAR_USERSAVE);
     Cvar_CheckRange(s_announcerVolume, 0.0f, 2.0f, qfalse);
     s_doppler = Cvar_Get("s_doppler", "0", CVAR_ARCHIVE | CVAR_REPLICATE | CVAR_USERSAVE);
-    s_hrtf = Cvar_Get("s_hrtf", "0", CVAR_ARCHIVE);
+    s_hrtf = Cvar_Get("s_hrtf", "0", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_CheckRange(s_hrtf, 0, 1, qtrue);
     cv = Cvar_Get("s_initsound", "1", 0);
     s_mixahead = Cvar_Get("s_mixahead", "0.140", CVAR_ARCHIVE | CVAR_REPLICATE | CVAR_USERSAVE);
@@ -369,7 +369,7 @@ void S_Init(void) {
     s_testsound = Cvar_Get("s_testsound", "0", CVAR_CHEAT);
     s_volume = Cvar_Get("s_volume", "0.8", CVAR_ARCHIVE | CVAR_REPLICATE | CVAR_USERSAVE);
     Cvar_CheckRange(s_volume, 0.0f, 2.0f, qfalse);
-    s_muteBackground = Cvar_Get("s_muteBackground", "1", CVAR_ARCHIVE);
+    s_muteBackground = Cvar_Get("s_muteBackground", "1", CVAR_ARCHIVE | CVAR_USERSAVE);
     s_device = Cvar_Get("s_device", "", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_Get("s_ambient", "1", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE | CVAR_REPLICATE);
     s_muted = Cvar_Get("s_muted", "0", CVAR_ROM);

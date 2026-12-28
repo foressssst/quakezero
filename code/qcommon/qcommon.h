@@ -373,7 +373,11 @@ void Cvar_SetCheatState(void);
 
 qboolean Cvar_Command(void);
 
-void Cvar_WriteVariables(fileHandle_t f_hw, fileHandle_t f_rep, int clientOnly);
+#define CVAR_WRITE_ARCHIVE 0
+#define CVAR_WRITE_CLIENT  1
+#define CVAR_WRITE_ALL     2
+
+void Cvar_WriteVariables(fileHandle_t f_hw, fileHandle_t f_rep, int mode);
 
 void Cvar_Init(void);
 
