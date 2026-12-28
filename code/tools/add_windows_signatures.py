@@ -5,6 +5,7 @@ import re
 import struct
 import sys
 import zipfile
+from io import BytesIO
 
 WINDOWS = {
     'game': re.compile(r'^(?:quakezero|ioquakelive)-windows-(?:x64|arm64)\.zip$'),
@@ -19,6 +20,19 @@ def sha256(data):
 
 def is_program(name):
     return name.lower().endswith(('.exe', '.dll'))
+
+
+def is_pack(name):
+    return name.lower().endswith('.pk3')
+
+
+def programs(archive, folder=''):
+    for info in archive.infolist():
+        if is_program(info.filename):
+            yield folder + info.filename, archive.read(info)
+        elif is_pack(info.filename):
+            with zipfile.ZipFile(BytesIO(archive.read(info))) as pack:
+                yield from programs(pack, f'{folder}{info.filename}/')
 
 
 def header(data):
@@ -65,16 +79,23 @@ def replacement(name, data, bundle, skip):
     return signed
 
 
-def sign_zip(source, target, bundle, skip):
+def sign_zip(source, target, bundle, skip, folder=''):
     changed = {}
     with zipfile.ZipFile(source) as old, zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as new:
         new.comment = old.comment
         for info in old.infolist():
             data = old.read(info)
-            if is_program(info.filename):
-                signed = replacement(info.filename, data, bundle, skip)
+            name = folder + info.filename
+            if is_program(name):
+                signed = replacement(name, data, bundle, skip)
                 if signed is not None:
-                    changed[info.filename] = data = signed
+                    changed[name] = data = signed
+            elif is_pack(name):
+                pack = BytesIO()
+                found = sign_zip(BytesIO(data), pack, bundle, skip, f'{name}/')
+                if found:
+                    changed.update(found)
+                    data = pack.getvalue()
             entry = zipfile.ZipInfo(info.filename, info.date_time)
             entry.compress_type = info.compress_type
             entry.external_attr = info.external_attr
@@ -86,9 +107,13 @@ def sign_zip(source, target, bundle, skip):
 def read_list(path):
     with open(path, encoding='utf-8', newline='') as f:
         lines = f.read().split('\n')
-    if lines.pop() != '' or not all(len(l.split(' ')) == 3 for l in lines):
+    if lines.pop() != '':
         sys.exit('files.txt has an unexpected format')
-    return [l.split(' ') for l in lines]
+    header = [l for l in lines if l.startswith('#')]
+    files = [l.split(' ') for l in lines[len(header):]]
+    if lines[:len(header)] != header or not all(len(l) == 3 for l in files):
+        sys.exit('files.txt has an unexpected format')
+    return header, files
 
 
 def apply(kind, files, bundle_path, output, skip=()):
@@ -96,8 +121,8 @@ def apply(kind, files, bundle_path, output, skip=()):
         bundle = {i.filename: z.read(i) for i in z.infolist()}
     os.makedirs(output, exist_ok=True)
     changed = {}
-    lines = []
-    for name, size, digest in read_list(os.path.join(files, 'files.txt')):
+    lines, listed = read_list(os.path.join(files, 'files.txt'))
+    for name, size, digest in listed:
         if WINDOWS[kind].match(name):
             source = os.path.join(files, name)
             target = os.path.join(output, name)

@@ -64,6 +64,7 @@ enum { CLD_IDLE, CLD_RUNNING, CLD_DOWNLOADED, CLD_EXTRACT, CLD_READY, CLD_FAILED
 static char clUpdateText[0x40000];
 static char clUpdateURL[512];
 static char clUpdateNotes[8192];
+static char clUpdateName[32];
 
 enum { CLC_NEW, CLC_ASKED, CLC_READY, CLC_FAILED };
 
@@ -784,11 +785,29 @@ static qboolean CL_UpdateSignedAsset(const char* version) {
     return qfalse;
 }
 
+static void CL_UpdateFindName(const char* tag) {
+    const char* p = CL_UpdateJsonValue(tag, "\"name\"");
+    int n;
+
+    if (!p || *p++ != '"') {
+        return;
+    }
+    for (n = 0; p[n] && p[n] != '"'; n++) {
+        if (n >= (int)sizeof(clUpdateName) - 1 || (!Q_isalpha(p[n]) && (p[n] < '0' || p[n] > '9') && p[n] != '.' && p[n] != '-' && p[n] != ' ')) {
+            clUpdateName[0] = '\0';
+            return;
+        }
+        clUpdateName[n] = p[n];
+        clUpdateName[n + 1] = '\0';
+    }
+}
+
 static qboolean CL_UpdateFromGitHub(void) {
     char tag[32];
     const char* p;
     int n;
 
+    clUpdateName[0] = '\0';
     if (!CL_UpdateFetch(clUpdateBeta ? CL_UPDATE_BETA_API : CL_UPDATE_API, clUpdateText, sizeof(clUpdateText))) {
         return qfalse;
     }
@@ -806,6 +825,7 @@ static qboolean CL_UpdateFromGitHub(void) {
         return qfalse;
     }
     tag[n] = '\0';
+    CL_UpdateFindName(p);
     CL_UpdateFindAsset(clUpdateText);
     CL_UpdateFindNotes(clUpdateText);
     if (clUpdateAsset[0] && !CL_UpdateSignedAsset(tag[0] == 'v' ? tag + 1 : tag)) {
@@ -1112,7 +1132,7 @@ static void CL_UpdateNotice(void) {
         return;
     }
     clUpdateNoticeServer = cl.serverId;
-    Q_strncpyz(version, Cvar_VariableString("cl_updateVersion"), sizeof(version));
+    Q_strncpyz(version, Cvar_VariableString("cl_updateName"), sizeof(version));
     Cmd_TokenizeString(va("updatenotice \"^5UPDATE:^7 %s %s is now available. Close the game to update through the launcher.\"",
                           strstr(version, "-preview-") ? "Experimental build" : "Quake Zero", version));
     CL_GameCommand();
@@ -1160,6 +1180,8 @@ static void CL_UpdateParts(const char* s, int parts[4]) {
     }
     if (i && !Q_strncmp(s, "-preview-", 9)) {
         parts[3] = atoi(s + 9);
+    } else if (i && !Q_strncmp(s, "-beta-", 6)) {
+        parts[3] = atoi(s + 6) - INT_MAX;
     }
 }
 
@@ -1562,6 +1584,7 @@ void CL_UpdateInit(void) {
 #endif
     cl_checkUpdates = Cvar_Get("cl_checkUpdates", "1", CVAR_ARCHIVE);
     Cvar_Get("cl_updateVersion", "", CVAR_ROM);
+    Cvar_Get("cl_updateName", "", CVAR_ROM);
     Cvar_Get("cl_updateStatus", "", CVAR_ROM);
     Cvar_Get("cl_updateProgress", "0", CVAR_ROM);
     Cvar_Get("cl_updateAuto", "0", CVAR_ROM);
@@ -1661,6 +1684,7 @@ void CL_UpdateFrame(void) {
     }
     if (CL_UpdateCompare(version, PRODUCT_VERSION) <= 0) {
         Cvar_Set("cl_updateVersion", PRODUCT_VERSION_SHOWN);
+        Cvar_Set("cl_updateName", PRODUCT_VERSION_SHOWN);
         Cvar_Set("cl_updateStatus", "latest");
         Com_Printf("Quake Zero is up to date (%s)\n", PRODUCT_VERSION_SHOWN);
         return;
@@ -1670,7 +1694,8 @@ void CL_UpdateFrame(void) {
     }
     Q_strncpyz(clUpdateURL, url, sizeof(clUpdateURL));
     Cvar_Set("cl_updateVersion", version);
+    Cvar_Set("cl_updateName", clUpdateName[0] ? clUpdateName : version);
     Cvar_Set("cl_updateStatus", "available");
     Cvar_Set("cl_updateAuto", clUpdateAsset[0] && clUpdateDir[0] ? "1" : "0");
-    Com_Printf("A new version of Quake Zero is available: %s\n%s\n", version, url);
+    Com_Printf("A new version of Quake Zero is available: %s\n%s\n", Cvar_VariableString("cl_updateName"), url);
 }

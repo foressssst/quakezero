@@ -2185,6 +2185,7 @@ void Com_Init(char* commandLine) {
 
     s = va("%s %s %s", FULL_PRODUCT_VERSION, PLATFORM_STRING, PRODUCT_DATE);
     com_version = Cvar_Get("version", s, CVAR_ROM | CVAR_SERVERINFO);
+    Cvar_Get("qz", PRODUCT_VERSION, CVAR_SERVERINFO | CVAR_ROM | CVAR_NOTABCOMPLETE);
     com_gamename = Cvar_Get("com_gamename", PRODUCT_NAME, CVAR_SERVERINFO | CVAR_INIT);
     com_protocol = Cvar_Get("com_protocol", va("%i", PROTOCOL_VERSION), CVAR_INIT);
     Cvar_Get("protocol", com_protocol->string, CVAR_SERVERINFO | CVAR_ROM);

@@ -21,7 +21,7 @@ jobs:
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.windows_only) }}
     runs-on: ${{ matrix.runner }}
     environment:
-      name: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:') && 'preview' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:') && 'production' || 'ci' }}
+      name: ${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'prerelease:') || startsWith(github.event.head_commit.message, 'beta:')) && 'preview' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:') && 'production' || 'ci' }}
       deployment: false
     strategy:
       fail-fast: false
@@ -39,7 +39,7 @@ jobs:
         persist-credentials: false
         submodules: recursive
     - name: Official build key
-      if: github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'prerelease:'))
+      if: github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'prerelease:') || startsWith(github.event.head_commit.message, 'beta:'))
       shell: bash
       env:
         OFFICIAL_MASTER: ${{ secrets.QZ_OFFICIAL_MASTER }}
@@ -104,10 +104,10 @@ jobs:
 
   macos-compile:
     name: macOS (compile + sign dylibs)
-    if: (github.event_name == 'workflow_dispatch' && !inputs.windows_only) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:'))
+    if: (github.event_name == 'workflow_dispatch' && !inputs.windows_only) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'beta:'))
     runs-on: macos-15
     environment:
-      name: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:') && 'preview' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:') && 'production' || 'ci' }}
+      name: ${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'prerelease:') || startsWith(github.event.head_commit.message, 'beta:')) && 'preview' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:') && 'production' || 'ci' }}
       deployment: false
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -115,7 +115,7 @@ jobs:
         persist-credentials: false
         submodules: recursive
     - name: Official build key
-      if: github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'prerelease:'))
+      if: github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'prerelease:') || startsWith(github.event.head_commit.message, 'beta:'))
       shell: bash
       env:
         OFFICIAL_MASTER: ${{ secrets.QZ_OFFICIAL_MASTER }}
@@ -224,7 +224,7 @@ jobs:
 
   macos-bundle:
     name: macOS (bundle + notarise)
-    if: (github.event_name == 'workflow_dispatch' && !inputs.windows_only) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:'))
+    if: (github.event_name == 'workflow_dispatch' && !inputs.windows_only) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'beta:'))
     needs: [linux, windows, macos-compile]
     runs-on: macos-15
     steps:
@@ -445,10 +445,10 @@ jobs:
 
   windows:
     name: Windows ${{ matrix.platform }}
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:'))
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'beta:'))
     runs-on: windows-2025-vs2026
     environment:
-      name: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:') && 'preview' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:') && 'production' || 'ci' }}
+      name: ${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'prerelease:') || startsWith(github.event.head_commit.message, 'beta:')) && 'preview' || github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:') && 'production' || 'ci' }}
       deployment: false
     timeout-minutes: 45
     strategy:
@@ -462,7 +462,7 @@ jobs:
         submodules: recursive
 
     - name: Official build key
-      if: github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'prerelease:'))
+      if: github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'prerelease:') || startsWith(github.event.head_commit.message, 'beta:'))
       shell: bash
       env:
         OFFICIAL_MASTER: ${{ secrets.QZ_OFFICIAL_MASTER }}
@@ -551,7 +551,7 @@ jobs:
 
   package:
     name: Package release artifacts
-    if: (github.event_name == 'workflow_dispatch' && !inputs.windows_only) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:'))
+    if: (github.event_name == 'workflow_dispatch' && !inputs.windows_only) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'prerelease:')) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'beta:'))
     needs: [linux, macos-bundle, windows]
     runs-on: ubuntu-latest
     steps:
@@ -614,7 +614,8 @@ jobs:
           --engines engines \
           --output files \
           --version "$VERSION"
-        (cd files && for f in *.zip; do echo "$f $(stat -c%s "$f") $(sha256sum "$f" | cut -d' ' -f1)"; done > files.txt)
+        python code/tools/patch_info.py > patch-lines.txt
+        (cd files && { cat ../patch-lines.txt; for f in *.zip; do echo "$f $(stat -c%s "$f") $(sha256sum "$f" | cut -d' ' -f1)"; done; } > files.txt)
         case "$VERSION" in
           3.0.0|3.0.0-*|3.0.1) cp files/*.zip release/ ;;
         esac
@@ -774,6 +775,7 @@ jobs:
           echo "::error::release: ${VERSION}, but PRODUCT_VERSION in code/qcommon/q_shared.h is ${CODE}"
           exit 1
         fi
+        echo "title=$(python3 code/tools/patch_info.py title)" >> "$GITHUB_OUTPUT"
         echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
         echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -813,7 +815,7 @@ jobs:
       uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
       with:
         tag_name: ${{ steps.version.outputs.tag }}
-        name: ${{ steps.version.outputs.version }}
+        name: ${{ steps.version.outputs.title }}
         files: artifacts/*
         generate_release_notes: true
         draft: true

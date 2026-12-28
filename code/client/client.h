@@ -407,6 +407,7 @@ void CL_ShutdownInput(void);
 void CL_SendCmd(void);
 void CL_ResetMouseFilter(void);
 qboolean CL_GetPendingCmd(usercmd_t* ucmd);
+qboolean CL_IsQzServer(void);
 
 #define CL_CMD_MSEC 4
 #define CL_CMD_MSEC_MIN 3

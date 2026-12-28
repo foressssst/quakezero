@@ -28,6 +28,9 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include "../../ui/menudef.h"
 
+#define ITEM_DEFAULT_TEXT_SCALE 0.55f
+#define CHAT_STANDARD_SCALE 0.22f
+
 #define MAX_MENUNAME 64
 #define MAX_ITEMTEXT 128
 #define MAX_ITEMACTION 256
@@ -450,6 +453,7 @@ void LerpColor(vec4_t a, vec4_t b, vec4_t c, float t);
 void Menus_CloseAll(void);
 void Menu_Paint(menuDef_t* menu, qboolean forcePaint);
 void Menu_SetFeederSelection(menuDef_t* menu, int feeder, int index, const char* name);
+void Menu_ShowFeederSelection(menuDef_t* menu, int feeder);
 void Display_CacheAll(void);
 
 void* UI_Alloc(int size);

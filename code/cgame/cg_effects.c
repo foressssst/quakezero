@@ -673,11 +673,11 @@ static void CG_SetDamagePlumColor(floatingEffect_t* fx, int damage, int weapon) 
         Vector4Copy(cg_damagePlumWeaponColors[weapon], fx->color);
         break;
     case 2:
-        if (damage >= 76) {
+        if (damage >= cg_damagePlumRed.integer) {
             fx->color[0] = 1.0f; fx->color[1] = 0.0f; fx->color[2] = 0.0f;
-        } else if (damage >= 51) {
+        } else if (damage >= cg_damagePlumOrange.integer) {
             fx->color[0] = 1.0f; fx->color[1] = 0.5f; fx->color[2] = 0.0f;
-        } else if (damage >= 26) {
+        } else if (damage >= cg_damagePlumYellow.integer) {
             fx->color[0] = 1.0f; fx->color[1] = 1.0f; fx->color[2] = 0.0f;
         } else {
             fx->color[0] = 0.25f; fx->color[1] = 0.5f; fx->color[2] = 1.0f;
@@ -772,10 +772,53 @@ static int CG_DamagePlumWindow(void) {
 
 static int cg_plumFireTime = -100000;
 static int cg_plumFireWeapon = -1;
-static int cg_plumKillTime;
 
-void CG_DamagePlumKill(void) {
-    cg_plumKillTime = cg.time;
+#define PLUM_TARGETS (MAX_CLIENTS + 1)
+#define PLUM_TARGET_DIST 96.0f
+
+typedef struct {
+    int      killTime;
+    int      growIndex;
+    int      growLastHit;
+    int      growWeapon;
+    qboolean pending;
+    int      damage;
+    int      weapon;
+    int      lastHit;
+    vec3_t   origin;
+} plumTarget_t;
+
+static plumTarget_t cg_plumTargets[PLUM_TARGETS];
+
+static int CG_DamagePlumTarget(const vec3_t org) {
+    float best = PLUM_TARGET_DIST * PLUM_TARGET_DIST;
+    int target = MAX_CLIENTS;
+    int i;
+
+    for (i = 0; cg.snap && i < cg.snap->numEntities; i++) {
+        const entityState_t* es = &cg.snap->entities[i];
+        vec3_t body;
+        float dist;
+
+        if (es->number >= MAX_CLIENTS || es->number == cg.snap->ps.clientNum) {
+            continue;
+        }
+        VectorCopy(es->pos.trBase, body);
+        body[2] += 32.0f;
+        dist = DistanceSquared(body, org);
+        if (dist < best) {
+            best = dist;
+            target = es->number;
+        }
+    }
+    return target;
+}
+
+void CG_DamagePlumKill(int target) {
+    if (target >= 0 && target < MAX_CLIENTS) {
+        cg_plumTargets[target].killTime = cg.time;
+    }
+    cg_plumTargets[MAX_CLIENTS].killTime = cg.time;
 }
 
 static void CG_DamagePlumTrackFiring(void) {
@@ -786,18 +829,15 @@ static void CG_DamagePlumTrackFiring(void) {
     if (cg_plumFireTime > cg.time) {
         cg_plumFireTime = cg.time;
     }
-    if (cg_plumKillTime > cg.time) {
-        cg_plumKillTime = 0;
-    }
 }
 
-static qboolean CG_DamagePlumStackOver(int weapon, int lastHit) {
+static qboolean CG_DamagePlumStackOver(const plumTarget_t* plum, int weapon, int lastHit) {
     int grace = 100 + (cg.snap ? cg.snap->ping : 0);
 
     if (grace > 300) {
         grace = 300;
     }
-    if (cg_plumKillTime && cg.time > cg_plumKillTime && lastHit <= cg_plumKillTime) {
+    if (plum->killTime && cg.time > plum->killTime && lastHit <= plum->killTime) {
         return qtrue;
     }
     if ((cg_plumFireWeapon != weapon || cg.time - cg_plumFireTime >= grace) && cg.time - lastHit >= 100) {
@@ -806,20 +846,27 @@ static qboolean CG_DamagePlumStackOver(int weapon, int lastHit) {
     return qfalse;
 }
 
-static int cg_plumGrowIndex = -1;
-static int cg_plumGrowLastHit;
-static int cg_plumGrowWeapon;
+static floatingEffect_t* CG_GrowingPlum(int target) {
+    int index = cg_plumTargets[target].growIndex - 1;
+    floatingEffect_t* fx;
 
-static void CG_GrowDamagePlum(int damage, int weapon, vec3_t org) {
+    if (index < 0 || index >= MAX_FLOATING_EFFECTS) {
+        return NULL;
+    }
+    fx = &cg_floatingEffects[index];
+    if (!fx->active || fx->type != FE_DAMAGE_NUMBER || fx->holdMs <= 0.0f || fx->target != target) {
+        return NULL;
+    }
+    return fx;
+}
+
+static void CG_GrowDamagePlum(int damage, int weapon, vec3_t org, int target) {
+    plumTarget_t* plum = &cg_plumTargets[target];
     int window = CG_DamagePlumWindow();
-    floatingEffect_t* fx = NULL;
+    floatingEffect_t* fx = CG_GrowingPlum(target);
 
-    if (cg_plumGrowIndex >= 0 && cg_plumGrowIndex < MAX_FLOATING_EFFECTS) {
-        fx = &cg_floatingEffects[cg_plumGrowIndex];
-        if (!fx->active || fx->type != FE_DAMAGE_NUMBER || !fx->text[0] || fx->holdMs <= 0.0f ||
-            cg.time < cg_plumGrowLastHit || cg.time - cg_plumGrowLastHit > window) {
-            fx = NULL;
-        }
+    if (fx && (!fx->text[0] || cg.time < plum->growLastHit || cg.time - plum->growLastHit > window)) {
+        fx = NULL;
     }
 
     if (fx) {
@@ -832,10 +879,11 @@ static void CG_GrowDamagePlum(int damage, int weapon, vec3_t org) {
     } else {
         fx = CG_SpawnDamagePlum(damage, weapon, org);
         if (!fx) {
-            cg_plumGrowIndex = -1;
+            plum->growIndex = 0;
             return;
         }
-        cg_plumGrowIndex = (int)(fx - cg_floatingEffects);
+        fx->target = target;
+        plum->growIndex = (int)(fx - cg_floatingEffects) + 1;
     }
 
     CG_PlaceDamagePlum(fx, org, qfalse);
@@ -843,57 +891,80 @@ static void CG_GrowDamagePlum(int damage, int weapon, vec3_t org) {
     fx->spawnTime = cg.time;
     CG_SetDamagePlumTiming(fx, (float)window);
     fx->color[3] = 1.0f;
-    cg_plumGrowLastHit = cg.time;
-    cg_plumGrowWeapon = weapon;
+    plum->growLastHit = cg.time;
+    plum->growWeapon = weapon;
 }
 
-static struct {
-    qboolean active;
-    int      damage;
-    int      weapon;
-    int      lastHit;
-    vec3_t   origin;
-} cg_plumPending;
-
-static void CG_FlushDamagePlum(void) {
-    if (!cg_plumPending.active) {
+static void CG_FlushDamagePlum(plumTarget_t* plum) {
+    if (!plum->pending) {
         return;
     }
-    cg_plumPending.active = qfalse;
-    CG_SpawnDamagePlum(cg_plumPending.damage, cg_plumPending.weapon, cg_plumPending.origin);
+    plum->pending = qfalse;
+    CG_SpawnDamagePlum(plum->damage, plum->weapon, plum->origin);
 }
 
-static void CG_DamagePlumPendingFrame(void) {
-    CG_DamagePlumTrackFiring();
+static void CG_DamagePlumTargetFrame(int target) {
+    plumTarget_t* plum = &cg_plumTargets[target];
 
-    if (cg_plumGrowIndex >= 0 && cg_plumGrowIndex < MAX_FLOATING_EFFECTS) {
-        floatingEffect_t* fx = &cg_floatingEffects[cg_plumGrowIndex];
+    if (plum->killTime > cg.time) {
+        plum->killTime = 0;
+    }
+    if (plum->growIndex) {
+        floatingEffect_t* fx = CG_GrowingPlum(target);
 
-        if (!fx->active || fx->type != FE_DAMAGE_NUMBER || fx->holdMs <= 0.0f) {
-            cg_plumGrowIndex = -1;
+        if (!fx) {
+            plum->growIndex = 0;
         } else if (cg.time >= fx->spawnTime && cg.time - fx->spawnTime < fx->holdMs &&
-                   CG_DamagePlumStackOver(cg_plumGrowWeapon, cg_plumGrowLastHit)) {
+                   CG_DamagePlumStackOver(plum, plum->growWeapon, plum->growLastHit)) {
             CG_SetDamagePlumTiming(fx, (float)(cg.time - fx->spawnTime));
-            cg_plumGrowIndex = -1;
+            plum->growIndex = 0;
         }
     }
 
-    if (!cg_plumPending.active) {
+    if (!plum->pending) {
         return;
     }
-    if (cg.time < cg_plumPending.lastHit) {
-        cg_plumPending.active = qfalse;
+    if (cg.time < plum->lastHit) {
+        plum->pending = qfalse;
         return;
     }
-    if (cg_damagePlumStack.integer != 3 || cg.time - cg_plumPending.lastHit >= CG_DamagePlumWindow() ||
-        CG_DamagePlumStackOver(cg_plumPending.weapon, cg_plumPending.lastHit)) {
-        CG_FlushDamagePlum();
+    if (cg_damagePlumStack.integer != 3 || cg.time - plum->lastHit >= CG_DamagePlumWindow() ||
+        CG_DamagePlumStackOver(plum, plum->weapon, plum->lastHit)) {
+        CG_FlushDamagePlum(plum);
     }
+}
+
+static void CG_DamagePlumPendingFrame(void) {
+    int i;
+
+    CG_DamagePlumTrackFiring();
+    for (i = 0; i < PLUM_TARGETS; i++) {
+        CG_DamagePlumTargetFrame(i);
+    }
+}
+
+static void CG_AddPendingPlum(int damage, int weapon, vec3_t org, int target) {
+    plumTarget_t* plum = &cg_plumTargets[target];
+
+    if (plum->pending && (cg.time < plum->lastHit || cg.time - plum->lastHit > CG_DamagePlumWindow())) {
+        CG_FlushDamagePlum(plum);
+    }
+    if (!plum->pending) {
+        plum->pending = qtrue;
+        plum->damage = 0;
+    }
+    plum->damage += damage;
+    if (plum->damage > 99999) {
+        plum->damage = 99999;
+    }
+    plum->weapon = weapon;
+    plum->lastHit = cg.time;
+    VectorCopy(org, plum->origin);
 }
 
 void CG_DamagePlum(int damage, int weapon, vec3_t org) {
     floatingEffect_t* fx;
-    int i, stackTime;
+    int i, stackTime, target;
     qboolean multiHit, stacks;
 
     if (weapon < 0 || weapon >= 16 || !(BG_ParseWeaponStringtoFlag(cg_damagePlum.string) & (1 << weapon))) {
@@ -902,27 +973,15 @@ void CG_DamagePlum(int damage, int weapon, vec3_t org) {
 
     stacks = (BG_ParseWeaponStringtoFlag(cg_damagePlumStackWeapons.string) & (1 << weapon)) ? qtrue : qfalse;
 
+    target = CG_DamagePlumTarget(org);
+
     switch (stacks ? cg_damagePlumStack.integer : 0) {
     case 3:
-        if (cg_plumPending.active &&
-            (cg.time < cg_plumPending.lastHit || cg.time - cg_plumPending.lastHit > CG_DamagePlumWindow())) {
-            CG_FlushDamagePlum();
-        }
-        if (!cg_plumPending.active) {
-            cg_plumPending.active = qtrue;
-            cg_plumPending.damage = 0;
-        }
-        cg_plumPending.damage += damage;
-        if (cg_plumPending.damage > 99999) {
-            cg_plumPending.damage = 99999;
-        }
-        cg_plumPending.weapon = weapon;
-        cg_plumPending.lastHit = cg.time;
-        VectorCopy(org, cg_plumPending.origin);
+        CG_AddPendingPlum(damage, weapon, org, target);
         return;
 
     case 2:
-        CG_GrowDamagePlum(damage, weapon, org);
+        CG_GrowDamagePlum(damage, weapon, org, target);
         return;
 
     case 0:
@@ -934,7 +993,8 @@ void CG_DamagePlum(int damage, int weapon, vec3_t org) {
         multiHit = qfalse;
         for (i = 0; i < MAX_FLOATING_EFFECTS; i++) {
             fx = &cg_floatingEffects[i];
-            if (fx->active && fx->type == FE_DAMAGE_NUMBER && fx->text[0] && fx->stacks && fx->spawnTime == cg.time) {
+            if (fx->active && fx->type == FE_DAMAGE_NUMBER && fx->text[0] && fx->stacks && fx->target == target &&
+                fx->spawnTime == cg.time) {
                 multiHit = qtrue;
                 break;
             }
@@ -943,7 +1003,7 @@ void CG_DamagePlum(int damage, int weapon, vec3_t org) {
         if (!multiHit) {
             for (i = 0; i < MAX_FLOATING_EFFECTS; i++) {
                 fx = &cg_floatingEffects[i];
-                if (!fx->active || fx->type != FE_DAMAGE_NUMBER || !fx->text[0] || !fx->stacks) {
+                if (!fx->active || fx->type != FE_DAMAGE_NUMBER || !fx->text[0] || !fx->stacks || fx->target != target) {
                     continue;
                 }
                 if (cg.time - fx->spawnTime > stackTime) {
@@ -959,6 +1019,7 @@ void CG_DamagePlum(int damage, int weapon, vec3_t org) {
     fx = CG_SpawnDamagePlum(damage, weapon, org);
     if (fx) {
         fx->stacks = stacks;
+        fx->target = target;
     }
 }
 

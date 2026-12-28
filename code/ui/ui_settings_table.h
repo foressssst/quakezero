@@ -29,6 +29,7 @@ static const stOption_t stOpts_cg_drawcrosshairnames[] = {{"None", "0"}, {"All",
 static const stOption_t stOpts_cg_crosshairhitstyle[] = {{"None", "0"}, {"Damage Color", "1"}, {"Color Flash", "2"}, {"Pulse", "6"}, {"Damage Pulse", "7"}, {"Color Pulse", "8"}};
 static const stOption_t stOpts_cg_crosshairhittime[] = {{"Short", "100"}, {"Normal", "200.0"}, {"Long", "500"}};
 static const stOption_t stOpts_cg_poweruppois[] = {{"Off", "0"}, {"Through Walls", "1"}, {"Always On", "2"}};
+static const stOption_t stOpts_cg_obituaryhighlight[] = {{"Off", "0"}, {"Red", "1"}, {"Green Kills", "2"}};
 static const stOption_t stOpts_cg_forceteamskin[] = {{"None", ""}, {"Red", "red"}, {"Blue", "blue"}, {"Bright", "bright"}, {"Sport", "sport"}, {"Sport (Red)", "sport_red"}, {"Sport (Blue)", "sport_blue"}, {"Fullbright", "fb"}};
 static const stOption_t stOpts_playerOutline[] = {{"Off", "0"}, {"Thin", "1"}, {"Medium", "2"}, {"Thick", "3"}};
 static const stOption_t stOpts_cg_forceenemyskin[] = {{"None", ""}, {"Red", "red"}, {"Blue", "blue"}, {"Bright", "bright"}, {"Sport", "sport"}, {"Sport (Red)", "sport_red"}, {"Sport (Blue)", "sport_blue"}, {"Fullbright", "fb"}};
@@ -214,6 +215,9 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_GAME, "Pop In", "cg_damageplumpop", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "New numbers appear 1.6 times bigger and shrink to their size within 0.15 seconds, so each one catches the eye.", 0},
     {ST_TAB_GAME, "Size", "cg_damageplumscale", ST_RANGE, 0.5f, 4.0f, 0.1f, NULL, 0, "1 is the standard size. Bigger numbers stay centred on the same spot.", 1},
     {ST_TAB_GAME, "Color Style", "cg_damageplumcolorstyle", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_cg_damageplumcolorstyle, 4, "One Color Fade: white turning red as the damage grows. Damage Colors: blue, yellow, orange, red by damage. Weapon Colors: each weapon's own color. Custom Color: your own pick, set below.", 1},
+    {ST_TAB_GAME, "Yellow From", "cg_damageplumyellow", ST_RANGE, 1.0f, 200.0f, 1.0f, NULL, 0, "With Damage Colors enabled, damage numbers turn yellow at this value. Lower values appear in blue.", 1, ST_ONLY_PLUMRANGES},
+    {ST_TAB_GAME, "Orange From", "cg_damageplumorange", ST_RANGE, 1.0f, 200.0f, 1.0f, NULL, 0, "With Damage Colors enabled, damage numbers turn orange at this value.", 1, ST_ONLY_PLUMRANGES},
+    {ST_TAB_GAME, "Red From", "cg_damageplumred", ST_RANGE, 1.0f, 200.0f, 1.0f, NULL, 0, "With Damage Colors enabled, damage numbers turn red at this value.", 1, ST_ONLY_PLUMRANGES},
     {ST_TAB_GAME, "Number Color", "cg_damageplumcolor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "The color of every damage number with Custom Color.", 1, ST_ONLY_PLUMCUSTOM},
     {ST_TAB_GAME, "Outline", "cg_damageplumoutline", ST_RANGE, 0.0f, 4.0f, 1.0f, NULL, 0, "An edge around each number, in screen pixels, so numbers read on bright walls. 0 is none. Above 0, Outline Color appears below.", 1},
     {ST_TAB_GAME, "Outline Color", "cg_damageplumoutlinecolor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "The color of the outline. Black reads best on most maps.", 1, ST_ONLY_PLUMOUTLINE},
@@ -254,7 +258,7 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_HUD, "Power-up Indicators", "cg_poweruppois", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_cg_poweruppois, 3, "Markers over the power-ups. Through Walls shows a marker only while the power-up is out of sight; Always On shows it all the time.", 1},
     {ST_TAB_HUD, "Game Events in Kill Feed", "ch_gameevents", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "The kill feed also shows flag takes and captures, and, while you spectate, what the players pick up.", 1},
     {ST_TAB_HUD, "Direct Hits in Kill Feed", "cg_obituaryDirectHit", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Mark direct rocket, grenade and BFG hits with an arrow over the weapon icon.", 1},
-    {ST_TAB_HUD, "Highlight Your Kills", "cg_obituaryHighlight", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Draw a red border around your own kills and deaths in the kill feed.", 1},
+    {ST_TAB_HUD, "Highlight Your Kills", "cg_obituaryHighlight", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_cg_obituaryhighlight, 3, "Highlight your kills and deaths in the kill feed. Choose Red for a red border around both. With Green Kills, the border is green when you kill an enemy, red when you die or kill a teammate, and gray for suicides.", 1},
     {ST_TAB_HUD, "Animated Chat", "ch_animatescroll", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Chat lines, item pickups and the name under your crosshair fade and slide in and out instead of popping.", 1},
     {ST_TAB_HUD, "Chat Size", "ch_chatscale", ST_RANGE, 0.5f, 2.0f, 0.1f, NULL, 0, "Size of the chat text and its history. 1 is the standard size.", 1},
     {ST_TAB_HUD, "Chat Lines", "ch_chatlines", ST_RANGE, 1.0f, 10.0f, 1.0f, NULL, 0, NULL, 1},

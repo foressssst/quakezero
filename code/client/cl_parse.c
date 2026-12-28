@@ -301,7 +301,7 @@ void CL_SystemInfoChanged(void) {
 
             gameSet = qtrue;
         }
-        if (!Q_stricmp(key, "cl_updateVersion")) {
+        if (!Q_stricmp(key, "cl_updateVersion") || !Q_stricmp(key, "cl_updateName")) {
             continue;
         }
 

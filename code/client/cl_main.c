@@ -1945,17 +1945,20 @@ static void CL_CompletePlayerName(char* args, int argNum) {
     }
 }
 
-static qboolean CL_RconAsAdmin(void) {
-    const char* game;
+qboolean CL_IsQzServer(void) {
+    const char* game = Info_ValueForKey(cl.gameState.stringData + cl.gameState.stringOffsets[CS_SERVERINFO], "com_gamename");
 
+    return (qboolean)(!Q_stricmp(game, PRODUCT_NAME) || !Q_stricmp(game, PRODUCT_NAME_LEGACY));
+}
+
+static qboolean CL_RconAsAdmin(void) {
     if (clc.state < CA_CONNECTED) {
         return qfalse;
     }
     if (!rcon_client_password->string[0]) {
         return qtrue;
     }
-    game = Info_ValueForKey(cl.gameState.stringData + cl.gameState.stringOffsets[CS_SERVERINFO], "com_gamename");
-    if (Q_stricmp(game, PRODUCT_NAME) && Q_stricmp(game, PRODUCT_NAME_LEGACY)) {
+    if (!CL_IsQzServer()) {
         return qtrue;
     }
     return atoi(Info_ValueForKey(cl.gameState.stringData + cl.gameState.stringOffsets[CS_PLAYERS + clc.clientNum], "p")) == 2;

@@ -100,6 +100,12 @@ static int IN_PositionKey(SDL_Scancode scancode) {
     }
 }
 
+static qboolean IN_SwappedConsoleKey(SDL_Scancode scancode, int key) {
+    const char* binding = Key_GetBinding('`');
+
+    return (qboolean)(scancode == SDL_SCANCODE_NONUSBACKSLASH && key == '`' && binding && !Q_stricmp(binding, "toggleconsole"));
+}
+
 static keyNum_t IN_TranslateSDLToQ3Key(const SDL_KeyboardEvent* keysym, qboolean down) {
     keyNum_t key = 0;
     keyNum_t kpDigit = 0;
@@ -342,7 +348,7 @@ static keyNum_t IN_TranslateSDLToQ3Key(const SDL_KeyboardEvent* keysym, qboolean
         }
     }
 
-    if (keysym->scancode == SDL_SCANCODE_GRAVE) {
+    if (keysym->scancode == SDL_SCANCODE_GRAVE || IN_SwappedConsoleKey(keysym->scancode, key)) {
         key = K_CONSOLE;
     }
 
@@ -938,6 +944,10 @@ static void IN_ClearDeadKey(void) {
     SDL_ClearComposition(SDL_window);
 }
 
+static qboolean IN_HeldConsoleKey(SDL_Scancode scancode, const keyNum_t* down) {
+    return (qboolean)(scancode < SDL_SCANCODE_COUNT && down[scancode] == K_CONSOLE);
+}
+
 static void IN_ProcessEvents(void) {
     SDL_Event e;
     keyNum_t key = 0;
@@ -956,7 +966,7 @@ static void IN_ProcessEvents(void) {
         }
         switch (e.type) {
             case SDL_EVENT_KEY_DOWN:
-                if (e.key.repeat && Key_GetCatcher() == 0)
+                if (e.key.repeat && Key_GetCatcher() == 0 && !IN_HeldConsoleKey(e.key.scancode, keyDownNum))
                     break;
 
                 if (IN_FocusSettling(e.key.timestamp)) {

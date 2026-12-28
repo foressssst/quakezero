@@ -720,6 +720,8 @@ void CG_PredictPlayerState(void) {
         cg.physicsTime = cg.snap->serverTime;
     }
 
+    CG_ServerPickups(&cg.predictedPlayerState, &oldPlayerState);
+
     CG_FreezeClipOrigins(current);
     cg_predictClip = qtrue;
 

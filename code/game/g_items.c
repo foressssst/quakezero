@@ -1010,7 +1010,7 @@ void Touch_Item(gentity_t* ent, gentity_t* other, trace_t* trace) {
 
     G_LogPrintf("Item: %i %s\n", other->s.number, ent->item->classname);
 
-    predict = other->client->pers.predictItemPickup;
+    predict = (qboolean)(other->client->pers.predictItemPickup && !ent->item->itemTimer);
 
     switch (ent->item->giType) {
         case IT_WEAPON:

@@ -333,6 +333,9 @@ vmCvar_t cg_damagePlumStackTime;
 vmCvar_t cg_damagePlumScale;
 vmCvar_t cg_damagePlumOutline;
 vmCvar_t cg_damagePlumColor;
+vmCvar_t cg_damagePlumYellow;
+vmCvar_t cg_damagePlumOrange;
+vmCvar_t cg_damagePlumRed;
 vmCvar_t cg_damagePlumOutlineColor;
 vmCvar_t cg_damagePlumStackWeapons;
 vmCvar_t cg_damagePlumPosition;
@@ -816,6 +819,9 @@ static cvarTable_t cvarTable[] = {
     {&cg_damagePlumScale, "cg_damagePlumScale", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0.5", "4"},
     {&cg_damagePlumOutline, "cg_damagePlumOutline", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "4"},
     {&cg_damagePlumColor, "cg_damagePlumColor", "0xFFFFFFFF", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE},
+    {&cg_damagePlumYellow, "cg_damagePlumYellow", "26", CVAR_USERSAVE | CVAR_ARCHIVE, "1", "999"},
+    {&cg_damagePlumOrange, "cg_damagePlumOrange", "51", CVAR_USERSAVE | CVAR_ARCHIVE, "1", "999"},
+    {&cg_damagePlumRed, "cg_damagePlumRed", "76", CVAR_USERSAVE | CVAR_ARCHIVE, "1", "999"},
     {&cg_damagePlumOutlineColor, "cg_damagePlumOutlineColor", "0x000000FF", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE},
     {&cg_damagePlumStackWeapons, "cg_damagePlumStackWeapons", "g mg sg gl rl lg rg pg bfg gh cg ng pl hmg", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE},
     {&cg_damagePlumPosition, "cg_damagePlumPosition", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
@@ -874,7 +880,7 @@ static cvarTable_t cvarTable[] = {
     {&cg_muzzleFlash, "cg_muzzleFlash", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_obituaryRowSize, "cg_obituaryRowSize", "5", CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "5"},
     {&cg_obituaryDirectHit, "cg_obituaryDirectHit", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
-    {&cg_obituaryHighlight, "cg_obituaryHighlight", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_obituaryHighlight, "cg_obituaryHighlight", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "2"},
     {&cg_playerLean, "cg_playerLean", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_ARCHIVE, "0", "1"},
     {&cg_plasmaStyle, "cg_plasmaStyle", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "1", "3"},
     {&cg_railStyle, "cg_railStyle", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "1", "2"},
@@ -2263,7 +2269,7 @@ static void CG_RegisterGraphics(void) {
 
         trap_RealTime(&now);
         cgs.media.santaHatModel = 0;
-        if (now.tm_mon == 11 && now.tm_mday >= 20 && now.tm_mday <= 28) {
+        if (now.tm_mon == 11 && now.tm_mday >= 20 && now.tm_mday <= 25) {
             cgs.media.santaHatModel = trap_R_RegisterModel("models/qz/gorro/gorro.md3");
         }
     }
@@ -2904,6 +2910,13 @@ static int CG_FeederCount(float feederID) {
     return count;
 }
 
+static void CG_FocusOwnScore(menuDef_t* menu, int feeder) {
+    if (cg.selectedScore != cg.focusedScore) {
+        Menu_ShowFeederSelection(menu, feeder);
+        cg.focusedScore = cg.selectedScore;
+    }
+}
+
 void CG_SetScoreSelection(void* p) {
     menuDef_t* menu = (menuDef_t*)p;
     playerState_t* ps = &cg.snap->ps;
@@ -2934,8 +2947,10 @@ void CG_SetScoreSelection(void* p) {
         }
         Menu_SetFeederSelection(menu, feeder, cg.selectedScore, NULL);
         Menu_SetFeederSelection(menu, other, -1, NULL);
+        CG_FocusOwnScore(menu, feeder);
     } else {
         Menu_SetFeederSelection(menu, FEEDER_SCOREBOARD, cg.selectedScore, NULL);
+        CG_FocusOwnScore(menu, FEEDER_SCOREBOARD);
     }
 }
 

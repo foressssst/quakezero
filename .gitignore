@@ -58,6 +58,7 @@ profile
 !/code/tools/gen_fb_skins.py
 !/code/tools/place_launcher.py
 !/code/tools/add_windows_signatures.py
+!/code/tools/patch_info.py
 /code/qcommon/git_version.h
 *.lib
 *.obj

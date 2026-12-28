@@ -3616,15 +3616,51 @@ void Item_Image_Paint(itemDef_t* item) {
     DC->drawHandlePic(item->window.rect.x + 1, item->window.rect.y + 1, item->window.rect.w - 2, item->window.rect.h - 2, item->asset);
 }
 
+static float Item_ListBox_ColumnWidth(const itemDef_t* item, const listBoxDef_t* listPtr, int column, int count) {
+    float width = 0.0f;
+    int maxChars = listPtr->columnInfo[column].maxChars;
+    int i;
+
+    if (maxChars <= 0 || maxChars > 8 || !DC->textWidth) {
+        return 0.0f;
+    }
+    for (i = listPtr->startPos; i < count; i++) {
+        qhandle_t image = -1;
+        const char* text = DC->feederItemText(item->special, i, column, &image);
+
+        if (image < 0 && text) {
+            width = MAX(width, DC->textWidth(text, item->textscale, maxChars, item->fontIndex));
+        }
+    }
+    return width;
+}
+
+static void Item_ListBox_ColumnShifts(const itemDef_t* item, const listBoxDef_t* listPtr, int count, float* shift) {
+    const columnInfo_t* columns = listPtr->columnInfo;
+    int j;
+
+    memset(shift, 0, sizeof(*shift) * MAX_LB_COLUMNS);
+    for (j = 1; j + 1 < listPtr->numColumns; j++) {
+        float over = columns[j - 1].pos + Item_ListBox_ColumnWidth(item, listPtr, j - 1, count) + 5.0f - columns[j].pos;
+        float width, room;
+
+        if (over <= 0.0f || (width = Item_ListBox_ColumnWidth(item, listPtr, j, count)) <= 0.0f) {
+            continue;
+        }
+        room = columns[j + 1].pos - columns[j].pos - width - 2.0f;
+        shift[j] = Com_Clamp(0.0f, MAX(0.0f, room), over);
+    }
+}
+
 static float Item_ListBox_ColumnScale(const itemDef_t* item, const listBoxDef_t* listPtr, int column, float start,
-                                      const char* text) {
+                                      float shift, const char* text) {
     float room, width;
 
     if (column + 1 >= listPtr->numColumns || listPtr->columnInfo[column].maxChars <= 0 ||
         listPtr->columnInfo[column].maxChars > 8 || !DC->textWidth) {
         return item->textscale;
     }
-    room = listPtr->columnInfo[column + 1].pos - start - 2.0f;
+    room = listPtr->columnInfo[column + 1].pos + shift - start - 2.0f;
     width = DC->textWidth(text, item->textscale, listPtr->columnInfo[column].maxChars, item->fontIndex);
     if (room <= 0.0f || width <= room) {
         return item->textscale;
@@ -3727,6 +3763,10 @@ void Item_ListBox_Paint(itemDef_t* item) {
                 y += listPtr->elementHeight;
             }
         } else {
+            float shift[MAX_LB_COLUMNS + 1];
+
+            shift[MAX_LB_COLUMNS] = 0.0f;
+            Item_ListBox_ColumnShifts(item, listPtr, count, shift);
             x = item->window.rect.x + 1;
             y = item->window.rect.y + 1;
             for (i = listPtr->startPos; i < count; i++) {
@@ -3769,7 +3809,7 @@ void Item_ListBox_Paint(itemDef_t* item) {
                                 }
                             }
                         } else if (text) {
-                            float tx = x + 4 + listPtr->columnInfo[j].pos;
+                            float tx = x + 4 + listPtr->columnInfo[j].pos + shift[j];
                             qhandle_t prefix = DC->feederItemPrefix ? DC->feederItemPrefix(item->special, i, j) : 0;
 
                             if (prefix) {
@@ -3790,7 +3830,7 @@ void Item_ListBox_Paint(itemDef_t* item) {
                                 DC->drawHandlePic(tx + (boxW - dw) * 0.5f, py + (fh - dh) * 0.5f, dw, dh, prefix);
                                 tx += FEEDER_PREFIX_W;
                             }
-                            DC->drawText(tx, y + listPtr->elementHeight, Item_ListBox_ColumnScale(item, listPtr, j, tx - x - 4, text),
+                            DC->drawText(tx, y + listPtr->elementHeight, Item_ListBox_ColumnScale(item, listPtr, j, tx - x - 4, shift[j + 1], text),
                                          (i == item->cursorPos) ? item->window.selectedColor : item->window.elementColor,
                                          text, 0, listPtr->columnInfo[j].maxChars, item->textStyle, item->fontIndex);
                         }
@@ -4164,6 +4204,25 @@ void Menu_SetFeederSelection(menuDef_t* menu, int feeder, int index, const char*
     }
 }
 
+void Menu_ShowFeederSelection(menuDef_t* menu, int feeder) {
+    int i;
+
+    for (i = 0; i < menu->itemCount; i++) {
+        itemDef_t* item = menu->items[i];
+        listBoxDef_t* list = (listBoxDef_t*)item->typeData;
+        int rows;
+
+        if (item->special != feeder || item->type != ITEM_TYPE_LISTBOX || !list || list->elementHeight <= 0) {
+            continue;
+        }
+        if (item->cursorPos >= 0) {
+            rows = MAX(1, (int)((item->window.rect.h - 2) / list->elementHeight));
+            list->startPos = MAX(0, item->cursorPos - rows + 1);
+        }
+        return;
+    }
+}
+
 qboolean Menus_AnyFullScreenVisible(void) {
     int i;
     for (i = 0; i < menuCount; i++) {
@@ -4209,7 +4268,7 @@ void Item_Init(itemDef_t* item) {
     }
 
     memset(item, 0, sizeof(itemDef_t));
-    item->textscale = 0.55f;
+    item->textscale = ITEM_DEFAULT_TEXT_SCALE;
     Window_Init(&item->window);
 }
 
@@ -4744,6 +4803,9 @@ qboolean ItemParse_ownerdraw(itemDef_t* item, int handle) {
         return qfalse;
     }
     item->type = ITEM_TYPE_OWNERDRAW;
+    if (item->window.ownerDraw == CG_AREA_NEW_CHAT && item->textscale == ITEM_DEFAULT_TEXT_SCALE) {
+        item->textscale = CHAT_STANDARD_SCALE;
+    }
     return qtrue;
 }
 

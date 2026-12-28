@@ -79,11 +79,23 @@ jobs:
           exit 1
         fi
         FROM="s3://ioquakelive/${DEST}"
-        if [ -n "$(aws s3 ls "$FROM/files.txt.sig" --endpoint-url "$R2_ENDPOINT" || true)" ]; then
-          echo "::error::${DEST}/files.txt is already signed"
-          exit 1
-        fi
         aws s3 cp "$FROM/" files/ --recursive --exclude '*' --include files.txt --include '*-windows-*' --endpoint-url "$R2_ENDPOINT" --only-show-errors
+        if [ -n "$(aws s3 ls "$FROM/files.txt.sig" --endpoint-url "$R2_ENDPOINT" || true)" ]; then
+          aws s3 cp "$FROM/files.txt.sig" files.txt.sig --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          python - <<'EOF'
+        import os
+        import sys
+        sys.path.insert(0, 'code/tools')
+        import place_launcher
+        name = {'game': 'files', 'launcher': 'launcher'}[os.environ['KIND']]
+        with open('files/files.txt', 'rb') as f:
+            message = f"quakezero {name} v{os.environ['VERSION']}\n".encode('utf-8') + f.read()
+        with open('files.txt.sig', encoding='ascii') as f:
+            signature = bytes.fromhex(f.read().strip())
+        if any(place_launcher.ed25519_valid(key, message, signature) for key in place_launcher.SIGNING_KEYS):
+            raise SystemExit(f"{os.environ['DEST']}/files.txt is already signed")
+        EOF
+        fi
         FLAGS=()
         if [ "$SKIP_LAUNCHER" = true ]; then
           FLAGS+=(--skip-launcher)

@@ -446,5 +446,5 @@ void CG_SplitDraw2D(void) {
                       (short)cent->currentState.armor, cent->currentState.weapon);
     }
     CG_SetWidescreen(WIDESCREEN_STRETCH);
-    CG_DrawChat(5, 287, 634, 120, 1.0f);
+    CG_DrawChat(5, 287, 634, 120, CHAT_STANDARD_SCALE);
 }

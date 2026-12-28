@@ -819,7 +819,7 @@ void CL_CreateNewCommands(void) {
     if (clc.state == CA_ACTIVE && cl.cmdNumber > 0) {
         int last = cl.cmds[cl.cmdNumber & CMD_MASK].serverTime;
         int maxfps = com_maxfps->integer;
-        qboolean fixed = (maxfps <= 0 || maxfps > 250) ? (qboolean)!cl_cmdPerFrame->integer : (qboolean)(maxfps < 30);
+        qboolean fixed = (maxfps <= 0 || maxfps > 250) ? (qboolean)!(cl_cmdPerFrame->integer && CL_IsQzServer()) : (qboolean)(maxfps < 30);
         qboolean fire = (qboolean)(((cmd.buttons | cl_pendingButtons) & BUTTON_ATTACK) &&
                                    !(cl.cmds[cl.cmdNumber & CMD_MASK].buttons & BUTTON_ATTACK) && credit >= -CL_CMD_MSEC);
 

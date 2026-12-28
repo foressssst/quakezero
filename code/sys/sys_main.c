@@ -331,7 +331,7 @@ int Sys_CrashHeader(char* out, int size) {
         Q_strncpyz(stamp, "?", sizeof(stamp));
     }
     len = Sys_CrashAppend(out, size, len, "Quake Zero crash report\n");
-    len = Sys_CrashAppend(out, size, len, "Version: %s\n", Sys_CrashCvar("version", PRODUCT_VERSION));
+    len = Sys_CrashAppend(out, size, len, "Version: %s\n", Sys_CrashCvar("version", PRODUCT_VERSION_SHOWN));
     len = Sys_CrashAppend(out, size, len, "Time: %s\n", stamp);
     len = Sys_CrashAppend(out, size, len, "Map: %s\n", Sys_CrashCvar("mapname", "-"));
     len = Sys_CrashAppend(out, size, len, "Server: %s\n", Sys_CrashCvar("cl_currentServerAddress", "-"));

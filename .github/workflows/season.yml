@@ -1,0 +1,43 @@
+name: Season
+
+on:
+  workflow_dispatch:
+    inputs:
+      season:
+        description: Season shown by the launcher
+        type: choice
+        options: [auto, navidad, ninguna]
+        default: auto
+  schedule:
+  - cron: "4 3 26 12 *"
+  - cron: "4 3 2 1 *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: season
+  cancel-in-progress: false
+
+jobs:
+  season:
+    name: Set the launcher season
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      deployment: false
+    steps:
+    - name: Upload the season
+      env:
+        SEASON: ${{ inputs.season || (github.event.schedule == '4 3 26 12 *' && 'ninguna') || 'auto' }}
+        AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+        AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        AWS_DEFAULT_REGION: auto
+        AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+        AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      run: |
+        case "$SEASON" in auto|navidad|ninguna) ;; *) echo "::error::unknown season"; exit 1 ;; esac
+        printf '%s\n' "$SEASON" > temporada.txt
+        aws s3 cp temporada.txt "s3://ioquakelive/launcher/temporada.txt" --endpoint-url "$R2_ENDPOINT" --content-type text/plain --cache-control "max-age=300" --only-show-errors
+        echo "temporada: $SEASON"

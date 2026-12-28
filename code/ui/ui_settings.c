@@ -199,7 +199,8 @@ typedef enum {
     ST_HIT_RGBOK,
     ST_HIT_RGBCANCEL,
     ST_HIT_CODECOPY,
-    ST_HIT_CODEPASTE
+    ST_HIT_CODEPASTE,
+    ST_HIT_CROSSHAIRBACK
 } stHitType_t;
 
 #define ST_MAX_SKINS 10
@@ -250,6 +251,7 @@ static struct {
     float listTop, view, content;
     float listBottom;
     int crosshairPreviewRow;
+    int crosshairBack;
     int selectFocus;
     qboolean fromIngame;
 } st;
@@ -269,6 +271,9 @@ static const vec4_t strInput = SM_RGB(15, 15, 15);
 static const vec4_t strInputMark = SM_RGB(40, 90, 190);
 static const vec4_t strBorder = SM_RGB(51, 51, 51);
 static const vec4_t strRange = SM_RGB(34, 34, 34);
+static const vec4_t stCrosshairBacks[] = {
+    {0.0f, 0.0f, 0.0f, 0.8f}, SM_RGB(255, 255, 255), SM_RGB(128, 128, 128), SM_RGB(215, 41, 41),
+    SM_RGB(240, 125, 20), SM_RGB(245, 212, 28), SM_RGB(48, 170, 70), SM_RGB(36, 98, 212)};
 static const vec4_t strHover = SM_RGB(68, 68, 68);
 static const vec4_t strLink = SM_RGB(30, 174, 219);
 static const vec4_t strLinkHover = SM_RGB(15, 160, 206);
@@ -725,6 +730,8 @@ static qboolean ST_RowShown(int i) {
             return (int)trap_Cvar_VariableValue("cg_damagePlumStack") != 0;
         case ST_ONLY_PLUMCUSTOM:
             return (int)trap_Cvar_VariableValue("cg_damagePlumColorStyle") == 4;
+        case ST_ONLY_PLUMRANGES:
+            return (int)trap_Cvar_VariableValue("cg_damagePlumColorStyle") == 2;
         case ST_ONLY_PLUMOUTLINE:
             return trap_Cvar_VariableValue("cg_damagePlumOutline") > 0.0f;
         default:
@@ -1442,7 +1449,7 @@ static void ST_DrawCrosshairBox(const smRect_t* box, float zoom, const smRect_t*
     char label[64];
     int style = (int)trap_Cvar_VariableValue("cg_crosshairStyle");
 
-    SM_Fill(box->x, box->y, box->w, box->h, strBlack80, clip);
+    SM_Fill(box->x, box->y, box->w, box->h, stCrosshairBacks[st.crosshairBack], clip);
     SM_Border(box->x, box->y, box->w, box->h, SM_LenBorder(1.0f), strBorder, clip);
 
     if (style == CH_STYLE_CUSTOM) {
@@ -1472,13 +1479,37 @@ static void ST_DrawCrosshairBox(const smRect_t* box, float zoom, const smRect_t*
                 zoom > 1.0f ? "4X" : "1:1");
     labelBase = SM_Baseline(FONT_SANS, 10, box->y + SM_Len(5.0f), labelLine);
     if (SM_TextInside(labelBase, 10, clip)) {
-        SM_Label(box->x + SM_Len(8.0f), labelBase, 10, smSubtle, label, 1.2f);
+        SM_Label(box->x + SM_Len(8.0f), labelBase, 10, st.crosshairBack ? colorBlack : smSubtle, label, 1.2f);
+    }
+}
+
+static void ST_DrawCrosshairBacks(const smRect_t* box, const smRect_t* clip) {
+    const int count = ARRAY_LEN(stCrosshairBacks), perRow = 4;
+    float labelBase = SM_Baseline(FONT_SANS, 10, box->y + SM_Len(5.0f), SM_LineHeight(10.0f, 1.2f));
+    float size = SM_Len(30.0f), gap = SM_Len(8.0f), top = SM_Len(12.0f);
+    float left = box->x + SM_Center(box->w, perRow * size + (perRow - 1) * gap);
+    int i;
+
+    SM_Fill(box->x, box->y, box->w, box->h, strBlack80, clip);
+    SM_Border(box->x, box->y, box->w, box->h, SM_LenBorder(1.0f), strBorder, clip);
+    if (SM_TextInside(labelBase, 10, clip)) {
+        SM_Label(box->x + SM_Len(8.0f), labelBase, 10, smSubtle, "BACKGROUND", 1.2f);
+    }
+    top += box->y + SM_Center(box->h - top, 2 * size + gap);
+    for (i = 0; i < count; i++) {
+        float x = left + (i % perRow) * (size + gap), y = top + (i / perRow) * (size + gap);
+        qboolean picked = (qboolean)(st.crosshairBack == i);
+
+        SM_Fill(x, y, size, size, stCrosshairBacks[i], clip);
+        SM_Border(x, y, size, size, SM_LenBorder(picked ? 2.0f : 1.0f),
+                  picked ? strYellow : SM_Over(ST_HIT_CROSSHAIRBACK, i) ? smText : strBorder, clip);
+        SM_Hit(x, y, size, size, ST_HIT_CROSSHAIRBACK, i, clip);
     }
 }
 
 static void ST_DrawCrosshairPanel(float x, float y, float w, float h, const smRect_t* clip) {
-    float gap = SM_Len(10.0f), boxW, boxH, startX;
-    smRect_t boxes[2], vis;
+    float gap = SM_Len(10.0f), backW = SM_Len(180.0f), boxW, boxH, startX;
+    smRect_t boxes[2], back, vis;
     int k;
 
     vis = SM_R(x, y, w, h);
@@ -1488,12 +1519,12 @@ static void ST_DrawCrosshairPanel(float x, float y, float w, float h, const smRe
     SM_Fill(x, y, w, h, strRowEven, clip);
     SM_Border(x, y, w, h, SM_LenBorder(1.0f), strBorder, clip);
 
-    boxW = (w - 3.0f * gap) * 0.5f;
+    boxW = (w - backW - 4.0f * gap) * 0.5f;
     if (boxW > SM_Len(340.0f)) {
         boxW = SM_Len(340.0f);
     }
     boxH = h - 2.0f * gap;
-    startX = x + SM_Center(w, 2.0f * boxW + gap);
+    startX = x + SM_Center(w, 2.0f * (boxW + gap) + backW);
     boxes[0] = SM_R(startX, y + gap, boxW, boxH);
     boxes[1] = SM_R(startX + boxW + gap, y + gap, boxW, boxH);
     for (k = 0; k < 2; k++) {
@@ -1501,6 +1532,11 @@ static void ST_DrawCrosshairPanel(float x, float y, float w, float h, const smRe
         if (SM_Clip(&vis, clip)) {
             ST_DrawCrosshairBox(&boxes[k], k ? 4.0f : 1.0f, clip);
         }
+    }
+    back = SM_R(startX + 2.0f * (boxW + gap), y + gap, backW, boxH);
+    vis = back;
+    if (SM_Clip(&vis, clip)) {
+        ST_DrawCrosshairBacks(&back, clip);
     }
 }
 
@@ -2768,6 +2804,9 @@ static void ST_Click(void) {
             break;
         case ST_HIT_CODECOPY:
             trap_Cmd_ExecuteText(EXEC_APPEND, "crosshair_code\n");
+            break;
+        case ST_HIT_CROSSHAIRBACK:
+            st.crosshairBack = index;
             break;
         case ST_HIT_CODEPASTE:
             trap_Cmd_ExecuteText(EXEC_APPEND, "crosshair_apply\n");

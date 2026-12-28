@@ -515,6 +515,7 @@ static void CG_ParseTeamInfo(void) {
 void CG_ParseServerinfo(void) {
     const char* info;
     const char* mapname;
+    const char* number;
     const char* version;
 
     info = CG_ConfigString(CS_SERVERINFO);
@@ -522,8 +523,10 @@ void CG_ParseServerinfo(void) {
     cgs.gametype = atoi(Info_ValueForKey(info, "g_gametype"));
     cgs.qzServer = !Q_stricmp(Info_ValueForKey(info, "com_gamename"), PRODUCT_NAME) ||
                      !Q_stricmp(Info_ValueForKey(info, "com_gamename"), PRODUCT_NAME_LEGACY);
+    number = Info_ValueForKey(info, "qz");
     version = Info_ValueForKey(info, "version");
-    cgs.qzVersion = !Q_stricmpn(version, PRODUCT_NAME " v", sizeof(PRODUCT_NAME " v") - 1)
+    cgs.qzVersion = number[0] ? BG_QzVersion(number)
+                      : !Q_stricmpn(version, PRODUCT_NAME " v", sizeof(PRODUCT_NAME " v") - 1)
                           ? BG_QzVersion(version + sizeof(PRODUCT_NAME " v") - 1)
                       : !Q_stricmpn(version, PRODUCT_NAME_LEGACY " v", sizeof(PRODUCT_NAME_LEGACY " v") - 1)
                           ? BG_QzVersion(version + sizeof(PRODUCT_NAME_LEGACY " v") - 1)

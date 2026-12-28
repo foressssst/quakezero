@@ -244,7 +244,9 @@ static const cvarHelp_t cvarHelp[] = {
     {"cg_drawFragMessages", "shows \"You fragged\" messages"},
     {"cg_obituaryRowSize", "frag messages shown at once"},
     {"cg_obituaryDirectHit", "1 marks direct rocket, grenade and BFG hits with an arrow in the kill feed"},
-    {"cg_obituaryHighlight", "1 draws a red border around your own kills and deaths in the kill feed"},
+    {"cg_obituaryHighlight", "border around your own kills and deaths in the kill feed\n"
+                             HV("1") "Red\n"
+                             HV("2") "Green when you kill an enemy, red when you die or kill a teammate, gray for suicides"},
     {"cg_scorePlums", "shows score changes over players"},
     {"cg_damagePlum", "weapons whose hits show the damage as a number, by their short names\n"
                       "(g mg sg gl rl lg rg pg bfg gh cg ng pl hmg); empty for none"},
@@ -253,6 +255,9 @@ static const cvarHelp_t cvarHelp[] = {
                                 HV("2") "By damage\n"
                                 HV("3") "By weapon\n"
                                 HV("4") "Custom, " HC("cg_damagePlumColor") ""},
+    {"cg_damagePlumYellow", "minimum damage for yellow numbers when " HC("cg_damagePlumColorStyle") " is 2. Lower values appear in blue"},
+    {"cg_damagePlumOrange", "minimum damage for orange numbers when " HC("cg_damagePlumColorStyle") " is 2"},
+    {"cg_damagePlumRed", "minimum damage for red numbers when " HC("cg_damagePlumColorStyle") " is 2"},
     {"cg_damagePlumStack", "how damage numbers of hits close together are shown\n"
                            HV("0") "One number per hit\n"
                            HV("1") "Combine: each hit replaces the recent numbers with one new number (OSP)\n"
@@ -872,7 +877,7 @@ static const cvarHelp_t cvarHelp[] = {
     {"cl_packetdup", "earlier commands each packet repeats, against packet loss"},
     {"cl_cmdPerFrame", "commands sent above 250 fps or with no fps limit\n"
                        HV("0") "4 ms each, like Quake Live at 250 fps\n"
-                       HV("1") "One per frame, 1 ms at 1000 fps"},
+                       HV("1") "One movement command per frame (1 ms at 1000 FPS). Quake Zero servers only"},
     {"cl_timeNudge", "shifts the view in time, in milliseconds: negative is closer to the server's present"},
     {"cl_timeout", "seconds without server packets before disconnecting"},
     {"cl_maxPing", "the server browser leaves out servers with a higher ping"},
@@ -918,6 +923,7 @@ static const cvarHelp_t cvarHelp[] = {
     {"cl_crosshairCode", "current crosshair code (set by the game)"},
     {"cl_crosshairShare", "1 = share your crosshair code with spectators, 0 = do not share"},
     {"cl_updateStatus", "set by the game: latest if this is the newest stable version, available if there is a newer one"},
+    {"cl_updateName", "set by the game: the name of the version in cl_updateVersion, such as 4.0.0 Hotfix"},
     {"cl_updateVersion", "set by the game: the version the main menu shows, yours when it is the newest, the new one when there is one"},
     {"cl_autoRecordDemo", "records a demo of every map you play"},
     {"cl_matchAlerts", "lets you know a match or a round is starting while the game is minimized; add the values\n"
@@ -1143,7 +1149,7 @@ static const cvarHelp_t cvarHelp[] = {
     {"ch_recordMessage", "while a demo is being recorded, its name on the screen"},
     {"cg_lightningOpacity", "opacity of your own LG, from 0 (hidden) to 1 (fully visible)"},
     {"cg_lightningColor", "color of your own LG beam as 0xRRGGBB or 0xRRGGBBAA; 0 keeps the beam's own colors"},
-    {"cg_santaHats", "shows the Christmas hats on the players, from December 20 to 28"},
+    {"cg_santaHats", "shows the Christmas hats on the players, from December 20 to 25"},
     {"cg_drawAccuracy", "shows the accuracy of the current fight next to the frame rate, with the LG, railgun, machinegun, HMG and chaingun; a fight ends 3 seconds after the last shot"},
     {"cg_demoSkipPauses", "in a demo, jumps over the timeouts and pauses of the match"},
     {"ch_drawSpectators", "how many players are watching you, next to the fps counter; the server has to send it"},

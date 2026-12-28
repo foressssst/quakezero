@@ -285,6 +285,7 @@ typedef struct {
     int       stacks;
     int       popTime;
     qboolean  ospRise;
+    int       target;
 } floatingEffect_t;
 
 #define MAX_SPEC_ITEM_TIMERS 10
@@ -560,6 +561,7 @@ typedef struct teamStatsRow_s {
 } teamStatsRow_t;
 
 #define MAX_PREDICTED_EVENTS 16
+#define MAX_PREDICTED_PICKUPS 8
 
 typedef struct {
     int clientFrame;
@@ -646,6 +648,7 @@ typedef struct {
     int scoresRequestTime;
     int numScores;
     int selectedScore;
+    int focusedScore;
     int teamScores[2];
     score_t scores[MAX_CLIENTS];
     qboolean showScores;
@@ -735,6 +738,11 @@ typedef struct {
     int lastAutoFireTime;
     int lastOwnFiringTime;
 
+    qboolean serverEventsValid;
+    int serverEvents;
+    int pickupNext;
+    int pickupItems[MAX_PREDICTED_PICKUPS];
+    int pickupTimes[MAX_PREDICTED_PICKUPS];
     int itemPickup;
     int itemPickupLast;
     int itemPickupCount;
@@ -829,6 +837,7 @@ typedef struct {
         int         attackerTeam;
         int         hasAttacker;
         qboolean    localEvent;
+        qboolean    localKill;
         qboolean    directHit;
         qhandle_t   weaponIcon;
     } obituaries[MAX_OBITUARIES];
@@ -2223,7 +2232,7 @@ void CG_LightningBoltBeam(vec3_t start, vec3_t end);
 
 void CG_ScorePlum(int client, vec3_t org, int score);
 void CG_DamagePlum(int damage, int weapon, vec3_t org);
-void CG_DamagePlumKill(void);
+void CG_DamagePlumKill(int target);
 
 floatingEffect_t* CG_AllocFloatingEffect(void);
 qboolean CG_ProjectFloatingEffect(const vec3_t point, float* x, float* y);
@@ -2307,6 +2316,7 @@ qboolean CG_CpmaFadingOut(int start, int fadein, int fadedelay, int time);
 float CG_CpmaSlide(int start, int time);
 
 qhandle_t CG_ChatBalloonShader(void);
+void CG_ServerPickups(const playerState_t* server, playerState_t* ops);
 void CG_CheckChangedPredictableEvents(playerState_t* ps);
 
 void trap_Print(const char* fmt);
@@ -2546,6 +2556,9 @@ extern vmCvar_t cg_damagePlumStackTime;
 extern vmCvar_t cg_damagePlumScale;
 extern vmCvar_t cg_damagePlumOutline;
 extern vmCvar_t cg_damagePlumColor;
+extern vmCvar_t cg_damagePlumYellow;
+extern vmCvar_t cg_damagePlumOrange;
+extern vmCvar_t cg_damagePlumRed;
 extern vmCvar_t cg_damagePlumOutlineColor;
 extern vmCvar_t cg_damagePlumStackWeapons;
 extern vmCvar_t cg_damagePlumPosition;

@@ -579,8 +579,8 @@ static void HV_Chat(const rectDef_t* r, float scale) {
 
     if (scale < 0.1f) {
         scale = 0.1f;
-    } else if (scale > 0.22f) {
-        scale = 0.22f;
+    } else if (scale > 0.44f) {
+        scale = 0.44f;
     }
     hvAnchor = WIDESCREEN_LEFT;
     HV_PaintText(r->x, bottom, 0, scale, colorWhite, line, 0, ITEM_TEXTSTYLE_SHADOWEDMORE);

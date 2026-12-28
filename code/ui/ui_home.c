@@ -550,7 +550,7 @@ void UI_Home_Banner(void) {
         SM_Hit(0, y, smVW, h, HM_HIT_BANNER, index, NULL);
         return;
     }
-    trap_Cvar_VariableStringBuffer("cl_updateVersion", version, sizeof(version));
+    trap_Cvar_VariableStringBuffer("cl_updateName", version, sizeof(version));
     trap_Cvar_VariableStringBuffer("cl_updateStatus", status, sizeof(status));
     if (!version[0] || !status[0]) {
         return;
@@ -1566,6 +1566,7 @@ static float UI_Home_NotesBodyH(void) {
 static void UI_Home_NotesPaint(void) {
     static const char* const later = "Update later";
     static const char* const update = "Update";
+    char name[32];
     float top = -smTop / smScale;
     float x = smVW * HM_ERROR_SIDE;
     float w = smVW * (1.0f - 2.0f * HM_ERROR_SIDE);
@@ -1591,9 +1592,10 @@ static void UI_Home_NotesPaint(void) {
     SM_Fill(-1, band, smVW + 2, h, hmErrorDialog, NULL);
     SM_Hit(0, top, smVW, smBottom - top, HM_HIT_NOTES, 0, NULL);
 
+    trap_Cvar_VariableStringBuffer("cl_updateName", name, sizeof(name));
     SM_SetSpacing(SM_SPACING_H1);
     SM_TextRaw(x + 6.4f, SM_Baseline(FONT_DEFAULT, 32, band + 24.0f, 38.4f), FONT_DEFAULT, 32, smText,
-               va("A new version is out: %s", hn.version), -1, qfalse);
+               va("A new version is out: %s", name), -1, qfalse);
     SM_SetSpacing(0);
 
     for (i = 0; i < hn.numRows; i++) {

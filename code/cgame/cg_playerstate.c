@@ -187,6 +187,125 @@ void CG_Respawn(void) {
 
 extern char* eventnames[];
 
+#define PICKUP_CONFIRM_MSEC 1000
+
+static void CG_NotePickup(int item) {
+    int slot = cg.pickupNext++ & (MAX_PREDICTED_PICKUPS - 1);
+
+    cg.pickupItems[slot] = item;
+    cg.pickupTimes[slot] = cg.time;
+}
+
+static qboolean CG_ConfirmPickup(int item) {
+    int i;
+
+    for (i = 0; i < MAX_PREDICTED_PICKUPS; i++) {
+        if (cg.pickupItems[i] == item && cg.time >= cg.pickupTimes[i] &&
+            cg.time - cg.pickupTimes[i] < PICKUP_CONFIRM_MSEC) {
+            cg.pickupItems[i] = 0;
+            return qtrue;
+        }
+    }
+    return qfalse;
+}
+
+static void CG_InsertEvent(playerState_t* ps, int at, int event, int eventParm) {
+    int events[MAX_PS_EVENTS];
+    int eventParms[MAX_PS_EVENTS];
+    int last = ps->eventSequence;
+    int i;
+
+    if (at > last) {
+        return;
+    }
+    memcpy(events, ps->events, sizeof(events));
+    memcpy(eventParms, ps->eventParms, sizeof(eventParms));
+    for (i = last + 1 - MAX_PS_EVENTS; i <= last; i++) {
+        int from = (i > at ? i - 1 : i) & (MAX_PS_EVENTS - 1);
+
+        ps->events[i & (MAX_PS_EVENTS - 1)] = i == at ? event : events[from];
+        ps->eventParms[i & (MAX_PS_EVENTS - 1)] = i == at ? eventParm : eventParms[from];
+    }
+    ps->eventSequence++;
+    cg.eventSequence++;
+}
+
+static void CG_PlayPickup(int item) {
+    centity_t* cent = &cg.predictedPlayerEntity;
+
+    cent->currentState.event = EV_ITEM_PICKUP;
+    cent->currentState.eventParm = item;
+    CG_EntityEvent(cent, cent->lerpOrigin);
+}
+
+static qboolean CG_ItemTaken(const snapshot_t* next, int number) {
+    int i;
+
+    for (i = 0; i < next->numEntities; i++) {
+        if (next->entities[i].number == number) {
+            return (qboolean)((next->entities[i].eFlags & EF_NODRAW) != 0);
+        }
+    }
+    return qtrue;
+}
+
+static int CG_LostPickup(const playerState_t* server) {
+    int i;
+
+    if (!cg.nextSnap || !cg_predictItems.integer || server->eventSequence != cg.nextSnap->ps.eventSequence ||
+        server->eventSequence - cg.serverEvents <= MAX_PS_EVENTS) {
+        return 0;
+    }
+    for (i = 0; i < cg.snap->numEntities; i++) {
+        entityState_t* es = &cg.snap->entities[i];
+        const gitem_t* item;
+
+        if (es->eType != ET_ITEM || es->modelindex <= 0 || es->modelindex >= bg_numItems) {
+            continue;
+        }
+        item = &bg_itemlist[es->modelindex];
+        if ((es->eFlags & EF_NODRAW) || !item->itemTimer ||
+            (item->giType != IT_ARMOR && item->giType != IT_HEALTH && item->giType != IT_HOLDABLE)) {
+            continue;
+        }
+        if ((BG_PlayerTouchesItem(&cg.nextSnap->ps, es, cg.nextSnap->serverTime, cgs.itemHeight) ||
+             BG_PlayerTouchesItem(&cg.snap->ps, es, cg.snap->serverTime, cgs.itemHeight)) &&
+            CG_ItemTaken(cg.nextSnap, es->number)) {
+            return es->modelindex;
+        }
+    }
+    return 0;
+}
+
+void CG_ServerPickups(const playerState_t* server, playerState_t* ops) {
+    int lost;
+    int i;
+
+    if (!cg.serverEventsValid || server->clientNum != ops->clientNum || server->eventSequence < cg.serverEvents) {
+        cg.serverEventsValid = qtrue;
+        cg.serverEvents = server->eventSequence;
+        return;
+    }
+
+    lost = CG_LostPickup(server);
+    if (lost && !CG_ConfirmPickup(lost)) {
+        CG_PlayPickup(lost);
+        CG_NotePickup(lost);
+        CG_InsertEvent(ops, cg.serverEvents, EV_ITEM_PICKUP, lost);
+    }
+
+    for (i = MAX(cg.serverEvents, server->eventSequence - MAX_PS_EVENTS); i < server->eventSequence; i++) {
+        int item = server->eventParms[i & (MAX_PS_EVENTS - 1)];
+
+        if (server->events[i & (MAX_PS_EVENTS - 1)] != EV_ITEM_PICKUP || CG_ConfirmPickup(item)) {
+            continue;
+        }
+        CG_PlayPickup(item);
+        CG_InsertEvent(ops, i, EV_ITEM_PICKUP, item);
+    }
+    cg.serverEvents = server->eventSequence;
+}
+
 void CG_CheckPlayerstateEvents(playerState_t* ps, playerState_t* ops) {
     int i;
     int event;
@@ -196,7 +315,8 @@ void CG_CheckPlayerstateEvents(playerState_t* ps, playerState_t* ops) {
         cent = &cg_entities[ps->clientNum];
         cent->currentState.event = ps->externalEvent;
         cent->currentState.eventParm = ps->externalEventParm;
-        if (!CG_EventIsStale()) {
+        if (!CG_EventIsStale() && ((ps->externalEvent & ~EV_EVENT_BITS) != EV_ITEM_PICKUP ||
+                                   !CG_ConfirmPickup(ps->externalEventParm))) {
             CG_EntityEvent(cent, cent->lerpOrigin);
         }
     }
@@ -209,7 +329,12 @@ void CG_CheckPlayerstateEvents(playerState_t* ps, playerState_t* ops) {
             event = ps->events[i & (MAX_PS_EVENTS - 1)];
             cent->currentState.event = event;
             cent->currentState.eventParm = ps->eventParms[i & (MAX_PS_EVENTS - 1)];
-            if (!CG_EventIsStale()) {
+            if (event == EV_ITEM_PICKUP && ps == &cg.predictedPlayerState) {
+                if (i >= cg.serverEvents) {
+                    CG_NotePickup(cent->currentState.eventParm);
+                    CG_EntityEvent(cent, cent->lerpOrigin);
+                }
+            } else if (!CG_EventIsStale()) {
                 CG_EntityEvent(cent, cent->lerpOrigin);
             }
 
