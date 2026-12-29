@@ -42,7 +42,7 @@ static const stOption_t stOpts_cg_plasmastyle[] = {{"No Trail", "1"}, {"Particle
 static const stOption_t stOpts_cg_rocketstyle[] = {{"No Plume", "1"}, {"Fire Plume", "2"}};
 static const stOption_t stOpts_cg_lightningstyle[] = {{"Default", "1"},   {"QuakeWorld", "2"}, {"Team Arena", "3"}, {"Thin Shaft", "4"}, {"Wide Beam", "5"}, {"Transparent", "6"},
                                                            {"OSP 1", "7"},      {"OSP 2", "8"},      {"OSP 3", "9"},      {"OSP 4", "10"},     {"OSP 5", "11"},    {"OSP 6", "12"},
-                                                           {"OSP 7", "13"},     {"OSP 8", "14"}};
+                                                           {"OSP 7", "13"},     {"OSP 8", "14"},     {"Pale Shaft", "15"}};
 static const stOption_t stOpts_cg_railstyle[] = {{"Beam", "1"}, {"Spiral", "2"}};
 static const stOption_t stOpts_r_displayrefresh[] = {{"Automatic", "0"}, {"60hz", "60"}, {"120hz", "120"}, {"144hz", "144"}};
 static const stOption_t stOpts_r_mapoverbrightbits[] = {{"Low", "1"}, {"Medium", "2"}, {"High", "3"}};
@@ -364,7 +364,7 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_WEAPONS, "Instant Projectiles", "ch_predictlocalprojectiles", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Draw your own rockets, plasma and BFG shots as soon as you fire, without waiting for the server.", 0},
     {ST_TAB_WEAPONS, "Plasma Style", "cg_plasmastyle", ST_SELECT, 1.0f, 2.0f, 0.0f, stOpts_cg_plasmastyle, 2, "Customize the plasma to either exclude or include a particle trail.", 0},
     {ST_TAB_WEAPONS, "Rocket Style", "cg_rocketstyle", ST_SELECT, 1.0f, 2.0f, 0.0f, stOpts_cg_rocketstyle, 2, "Customize the rocket explosion to either exclude or include a fire plume.", 0},
-    {ST_TAB_WEAPONS, "Lightning Style", "cg_lightningstyle", ST_SELECT, 1.0f, 14.0f, 0.0f, stOpts_cg_lightningstyle, 14, "Customize the lightning gun stream effect, including Transparent and the OSP beams.", 0},
+    {ST_TAB_WEAPONS, "Lightning Style", "cg_lightningstyle", ST_SELECT, 1.0f, 15.0f, 0.0f, stOpts_cg_lightningstyle, 15, "Customize the lightning gun stream effect, including Transparent and the OSP beams.", 0},
     {ST_TAB_WEAPONS, "Lightning Impact", "cg_lightningimpact", ST_BOOL, 0.0f, 1.0f, 1.0f, NULL, 0, "Draw the lightning gun impact effect on surfaces.", 0},
     {ST_TAB_WEAPONS, "Lightning Impact Cap", "cg_lightningimpactcap", ST_RANGE, 0.0f, 768.0f, 32.0f, NULL, 0, "Closer than this distance, the lightning gun's impact shrinks so it doesn't cover your view. 0 keeps it full size.", 0},
     {ST_TAB_WEAPONS, "Lightning Sway", "cg_truelightning", ST_RANGE, 0.0f, 1.0f, 0.1f, NULL, 0, "Control the amount your lightninggun stream visually bends.", 0},
