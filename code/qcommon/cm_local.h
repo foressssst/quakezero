@@ -22,6 +22,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "q_shared.h"
 #include "qcommon.h"
 #include "cm_polylib.h"
+#include "boxgroup.h"
 
 #define MAX_SUBMODELS 256
 #define BOX_MODEL_HANDLE 255
@@ -41,10 +42,16 @@ typedef struct {
 
     int firstLeafSurface;
     int numLeafSurfaces;
+
+    const boxGroup_t* brushBoxes;
+    const boxGroup_t* patchBoxes;
+    struct cPatch_s** patches;
+    int numPatches;
 } cLeaf_t;
 
 typedef struct cmodel_s {
     vec3_t mins, maxs;
+    vec3_t reach[2];
     cLeaf_t leaf;
 } cmodel_t;
 
@@ -63,7 +70,7 @@ typedef struct {
     int checkcount;
 } cbrush_t;
 
-typedef struct {
+typedef struct cPatch_s {
     int checkcount;
     int surfaceFlags;
     int contents;
@@ -154,6 +161,7 @@ typedef struct {
     qboolean isPoint;
     trace_t trace;
     sphere_t sphere;
+    boxQuery_t box;
 } traceWork_t;
 
 typedef struct leafList_s {
@@ -165,6 +173,14 @@ typedef struct leafList_s {
     int lastLeaf;
     void (*storeLeafs)(struct leafList_s* ll, int nodenum);
 } leafList_t;
+
+static ID_INLINE unsigned CM_LeafBoxesInReach(const boxGroup_t* boxes, int first, int count, const boxQuery_t* query) {
+    if (boxes) {
+        return BoxGroup_Overlap(&boxes[first / BOX_GROUP_SIZE], query);
+    }
+    count -= first;
+    return count >= BOX_GROUP_SIZE ? (1u << BOX_GROUP_SIZE) - 1 : (1u << count) - 1;
+}
 
 int CM_BoxBrushes(const vec3_t mins, const vec3_t maxs, cbrush_t** list, int listsize);
 

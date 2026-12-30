@@ -181,6 +181,8 @@ void *GLimp_RendererSleep( void );
 qboolean GLimp_FrontEndSleep( void );
 void GLimp_FrontEndAcquire( void );
 void GLimp_WakeRenderer( void *data );
+void GLimp_LockSwapchain( void );
+void GLimp_UnlockSwapchain( void );
 void GLimp_Minimize( void );
 void GLimp_MonitorList_f( void );
 void GLimp_SetGamma( unsigned char red[256], unsigned char green[256], unsigned char blue[256] );

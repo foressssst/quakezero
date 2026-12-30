@@ -861,6 +861,17 @@ static void CG_FreeCamera(void) {
     VectorCopy(angles, cg.refdefViewAngles);
 }
 
+static qboolean CG_MouseTurnsView(void) {
+    const playerState_t* ps = &cg.predictedPlayerState;
+
+    if (cg.demoPlayback) {
+        return cl_benchmark.integer != 0;
+    }
+    return !(cg.snap->ps.pm_flags & PMF_FOLLOW) && !cg.renderingThirdPerson && !cg_filter_angles.integer &&
+           ps->pm_type != PM_INTERMISSION && ps->pm_type != PM_TUTORIAL &&
+           (ps->pm_type == PM_SPECTATOR || ps->pm_type == PM_FREEZE || ps->stats[STAT_HEALTH] > 0);
+}
+
 static int CG_CalcViewValues(void) {
     playerState_t* ps;
 
@@ -869,6 +880,13 @@ static int CG_CalcViewValues(void) {
     CG_CalcVrect();
 
     ps = &cg.predictedPlayerState;
+    if (cg.benchmarkView) {
+        VectorCopy(cg.benchmarkOrigin, cg.refdef.vieworg);
+        VectorCopy(cg.benchmarkAngles, cg.refdefViewAngles);
+        AnglesToAxis(cg.refdefViewAngles, cg.refdef.viewaxis);
+        cg.refdef.rdflags |= RDF_LATE_TURN;
+        return CG_CalcFov();
+    }
     if (ps->pm_type == PM_INTERMISSION) {
         VectorCopy(ps->origin, cg.refdef.vieworg);
         VectorCopy(ps->viewangles, cg.refdefViewAngles);
@@ -933,6 +951,8 @@ static int CG_CalcViewValues(void) {
 
     if (cg.hyperspace) {
         cg.refdef.rdflags |= RDF_NOWORLDMODEL | RDF_HYPERSPACE;
+    } else if (CG_MouseTurnsView()) {
+        cg.refdef.rdflags |= RDF_LATE_TURN;
     }
 
     return CG_CalcFov();
@@ -1236,7 +1256,8 @@ void CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoP
 
     cg.renderingThirdPerson = ((cgs.svCheats || cg.demoPlayback) && cg_thirdPerson.integer) ||
                               cg.snap->ps.stats[STAT_HEALTH] <= 0;
-    if (cg.demoPlayback && cg_freecam.integer) {
+    cg.benchmarkView = cl_benchmark.integer && trap_BenchmarkView(cg.benchmarkOrigin, cg.benchmarkAngles) ? qtrue : qfalse;
+    if (cg.benchmarkView || (cg.demoPlayback && cg_freecam.integer)) {
         cg.renderingThirdPerson = qtrue;
     }
 
@@ -1272,7 +1293,9 @@ void CG_DrawActiveFrame(int serverTime, stereoFrame_t stereoView, qboolean demoP
         CG_AddTestModel();
     }
     cg.refdef.time = cg.time;
-    memcpy(cg.refdef.areamask, cg.snap->areamask, sizeof(cg.refdef.areamask));
+    if (!cg.benchmarkView) {
+        memcpy(cg.refdef.areamask, cg.snap->areamask, sizeof(cg.refdef.areamask));
+    }
 
     CG_PowerupTimerSounds();
 

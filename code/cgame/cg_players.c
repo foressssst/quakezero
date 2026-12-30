@@ -708,7 +708,7 @@ static void CG_ResolveModelForClient(clientInfo_t* ci, int clientNum) {
     viewerClient = cg.clientNum;
     viewerTeam = cgs.clientinfo[cg.clientNum].team;
 
-    if (!g_training.integer) {
+    if (!g_training.integer && !cl_benchmark.integer) {
         if (cg.predictedPlayerState.pm_flags & PMF_FOLLOW) {
             viewerClient = cg.predictedPlayerState.clientNum;
             viewerTeam = cgs.clientinfo[viewerClient].team;
@@ -757,7 +757,7 @@ static void CG_ResolveModelForClient(clientInfo_t* ci, int clientNum) {
     }
 
     skinForced = qfalse;
-    if (cg_fullbright.integer &&
+    if (cg_fullbright.integer && !cl_benchmark.integer &&
         (cgs.gametype < GT_TEAM || ci->team != viewerTeam ||
          (cgs.gametype == GT_DUEL && viewerClient != clientNum))) {
         forcedSkin = "fb";
@@ -988,6 +988,7 @@ void CG_NewClientInfo(int clientNum) {
     }
 
     newInfo.infoValid = qtrue;
+    newInfo.avatar = (ci->infoValid && ci->steamId == newInfo.steamId) ? ci->avatar : 0;
     *ci = newInfo;
 
     if (clientNum == cg.clientNum) {
@@ -1040,12 +1041,13 @@ qhandle_t CG_PlayerAvatar(const clientInfo_t* ci) {
     return (cg_drawProfileImages.integer && ci->steamId) ? ci->avatar : 0;
 }
 
-qhandle_t CG_ClubFlag(const clientInfo_t* ci) {
-    return (cg_drawProfileImages.integer && ci->steamId) ? trap_ClubFlag(ci->steamId) : 0;
+qhandle_t CG_ClubFlag(uint64_t steamId) {
+    return (cg_drawProfileImages.integer && steamId) ? trap_ClubFlag(steamId) : 0;
 }
 
 void CG_LoadAvatars(void) {
     static int next;
+    qhandle_t avatar;
     int i;
     clientInfo_t* ci;
 
@@ -1054,8 +1056,12 @@ void CG_LoadAvatars(void) {
     }
     next = cg.time + 1000;
     for (i = 0, ci = cgs.clientinfo; i < cgs.maxclients; i++, ci++) {
-        if (ci->infoValid && !ci->avatar && ci->steamId) {
-            ci->avatar = trap_SteamAvatar(ci->steamId);
+        if (ci->infoValid && ci->steamId) {
+            avatar = trap_SteamAvatar(ci->steamId);
+            ci->avatar = avatar ? avatar : ci->avatar;
+        }
+        if (ci->infoValid) {
+            CG_ClubFlag(ci->steamId);
         }
     }
 }
@@ -1284,7 +1290,7 @@ static void CG_PlayerAngles(centity_t* cent, vec3_t legs[3], vec3_t torso[3], ve
     VectorClear(legsAngles);
     VectorClear(torsoAngles);
 
-    if ((cent->currentState.legsAnim & ~ANIM_TOGGLEBIT) != LEGS_IDLE || ((cent->currentState.torsoAnim & ~ANIM_TOGGLEBIT) != TORSO_STAND && (cent->currentState.torsoAnim & ~ANIM_TOGGLEBIT) != TORSO_STAND2)) {
+    if ((cent->currentState.legsAnim & ~ANIM_TOGGLEBIT) != LEGS_IDLE || (cent->currentState.torsoAnim & ~ANIM_TOGGLEBIT) != TORSO_STAND) {
         cent->pe.torso.yawing = qtrue;
         cent->pe.torso.pitching = qtrue;
         cent->pe.legs.yawing = qtrue;
@@ -2101,6 +2107,17 @@ static void Color_UnpackScale(refEntity_t* ent, int packed, int scale) {
     ent->shaderRGBA[3] = packed & 0xff;
 }
 
+static int CG_ColorScale(void) {
+    static int frame = -1;
+    static int scale;
+
+    if (frame != cg.clientFrame) {
+        frame = cg.clientFrame;
+        scale = trap_Cvar_VariableValue("r_colorCorrectActive") == 0 ? 2 : 1;
+    }
+    return scale;
+}
+
 static qboolean CG_PlayerTeamSkins(centity_t* cent, refEntity_t* legs, refEntity_t* torso, refEntity_t* head) {
     int viewerTeam;
     int playerTeam;
@@ -2130,10 +2147,7 @@ static qboolean CG_PlayerTeamSkins(centity_t* cent, refEntity_t* legs, refEntity
         useEnemy = qtrue;
     }
 
-    scale = 1;
-    if (trap_Cvar_VariableValue("r_colorCorrectActive") == 0) {
-        scale = 2;
-    }
+    scale = CG_ColorScale();
 
     if (cg_deadBodyDarken.integer && ((cent->currentState.eFlags & EF_DEAD) ||
                                       (cent->currentState.powerups & (1 << PW_FREEZE)))) {

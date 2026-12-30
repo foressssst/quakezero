@@ -279,6 +279,7 @@ vmCvar_t cg_screenDamage;
 vmCvar_t cg_kickScale;
 
 vmCvar_t cg_armorTiered;
+vmCvar_t cg_latencyStats;
 vmCvar_t cg_allowTaunt;
 vmCvar_t cg_announcer;
 vmCvar_t cg_autoHop;
@@ -287,6 +288,7 @@ vmCvar_t cg_bob;
 vmCvar_t cg_fallKick;
 vmCvar_t cg_smoothStep;
 vmCvar_t cg_smoothDucking;
+vmCvar_t cg_smoothPlayers;
 vmCvar_t cg_bubbleTrail;
 vmCvar_t cg_buzzerSound;
 vmCvar_t cg_crosshairBrightness;
@@ -359,6 +361,7 @@ vmCvar_t cg_teamOutline;
 vmCvar_t cg_teamOutlineColor;
 vmCvar_t cg_teamOutlineEdge;
 vmCvar_t cg_freezeTotals;
+vmCvar_t cg_drawScoreGap;
 vmCvar_t cg_enemyOutline;
 vmCvar_t cg_enemyOutlineColor;
 vmCvar_t cg_enemyOutlineEdge;
@@ -366,6 +369,7 @@ vmCvar_t cg_flagStyle;
 vmCvar_t cg_forceEnemyModel;
 vmCvar_t cg_forceTeamModel;
 vmCvar_t cg_hitBeep;
+vmCvar_t cg_predictHitBeep;
 vmCvar_t cg_damageSound;
 vmCvar_t cg_stackHitSounds;
 vmCvar_t cg_stackHitSoundsTimeout;
@@ -397,6 +401,7 @@ vmCvar_t cg_obituaryHighlight;
 vmCvar_t cg_playerLean;
 vmCvar_t cg_plasmaStyle;
 vmCvar_t cg_railStyle;
+vmCvar_t cg_railCenter;
 vmCvar_t ch_animateRewardIcons;
 vmCvar_t cg_animateChatBalloon;
 vmCvar_t ch_animateScroll;
@@ -438,6 +443,7 @@ vmCvar_t cg_screenDamage_Team;
 vmCvar_t cg_simpleItemsBob;
 vmCvar_t cg_simpleItemsHeightOffset;
 vmCvar_t cg_simpleItemsRadius;
+vmCvar_t cg_simpleItemsBrightness;
 vmCvar_t cg_speedometer;
 vmCvar_t cg_switchOnEmpty;
 vmCvar_t cg_switchToEmpty;
@@ -475,6 +481,8 @@ vmCvar_t cg_announcerTiesVO;
 
 vmCvar_t s_announcerVolume;
 vmCvar_t s_killBeepVolume;
+vmCvar_t s_hitBeepVolume;
+vmCvar_t s_damageSoundVolume;
 vmCvar_t s_playSoundVolume;
 
 vmCvar_t cg_weaponConfig;
@@ -517,6 +525,8 @@ vmCvar_t cg_weaponPrimary;
 vmCvar_t cg_drawDemoHUD;
 vmCvar_t cg_drawVersion;
 vmCvar_t cg_freecam;
+vmCvar_t cl_benchmark;
+vmCvar_t cl_benchmarkLabel;
 vmCvar_t cg_followKiller;
 vmCvar_t cg_followPowerup;
 vmCvar_t cg_specDuelHealthArmor;
@@ -764,6 +774,7 @@ static cvarTable_t cvarTable[] = {
     {&cg_kickScale, "cg_kickScale", "0.25", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
 
     {&cg_armorTiered, "cg_armorTiered", "0", CVAR_ROM},
+    {&cg_latencyStats, "r_latencyStats", "0", CVAR_ARCHIVE},
     {&cg_allowTaunt, "cg_allowTaunt", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_announcer, "cg_announcer", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "1", "4"},
     {&cg_autoHop, "cg_autoHop", "1", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_USERINFO | CVAR_ARCHIVE},
@@ -772,6 +783,7 @@ static cvarTable_t cvarTable[] = {
     {&cg_fallKick, "cg_fallKick", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_smoothStep, "cg_smoothStep", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_smoothDucking, "cg_smoothDucking", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_smoothPlayers, "cg_smoothPlayers", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_bubbleTrail, "cg_bubbleTrail", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_buzzerSound, "cg_buzzerSound", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_crosshairBrightness, "cg_crosshairBrightness", "1.0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0.0", "1.0"},
@@ -844,7 +856,8 @@ static cvarTable_t cvarTable[] = {
     {&cg_teamOutline, "cg_teamOutline", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "3"},
     {&cg_teamOutlineColor, "cg_teamOutlineColor", "0x3090FFFF", CVAR_USERSAVE | CVAR_ARCHIVE},
     {&cg_teamOutlineEdge, "cg_teamOutlineEdge", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
-    {&cg_freezeTotals, "cg_freezeTotals", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_freezeTotals, "cg_freezeTotals", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "2"},
+    {&cg_drawScoreGap, "cg_drawScoreGap", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "2"},
     {&cg_enemyOutline, "cg_enemyOutline", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "3"},
     {&cg_enemyOutlineColor, "cg_enemyOutlineColor", "0xFF3030FF", CVAR_USERSAVE | CVAR_ARCHIVE},
     {&cg_enemyOutlineEdge, "cg_enemyOutlineEdge", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
@@ -852,6 +865,7 @@ static cvarTable_t cvarTable[] = {
     {&cg_forceEnemyModel, "cg_forceEnemyModel", "", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
     {&cg_forceTeamModel, "cg_forceTeamModel", "", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
     {&cg_hitBeep, "cg_hitBeep", "2", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "10"},
+    {&cg_predictHitBeep, "cg_predictHitBeep", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_ARCHIVE, "0", "1"},
     {&cg_damageSound, "cg_damageSound", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_ARCHIVE, "0", "1"},
     {&cg_stackHitSounds, "cg_stackHitSounds", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_ARCHIVE, "0", "1"},
     {&cg_stackHitSoundsTimeout, "cg_stackHitSoundsTimeout", "500", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_ARCHIVE, "0",
@@ -884,6 +898,7 @@ static cvarTable_t cvarTable[] = {
     {&cg_playerLean, "cg_playerLean", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_ARCHIVE, "0", "1"},
     {&cg_plasmaStyle, "cg_plasmaStyle", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "1", "3"},
     {&cg_railStyle, "cg_railStyle", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "1", "2"},
+    {&cg_railCenter, "cg_railCenter", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
     {&ch_animateRewardIcons, "ch_animateRewardIcons", "1", CVAR_USERSAVE | CVAR_ARCHIVE},
     {&cg_animateChatBalloon, "cg_animateChatBalloon", "1", CVAR_USERSAVE | CVAR_ARCHIVE},
     {&ch_animateScroll, "ch_animateScroll", "1", CVAR_USERSAVE | CVAR_ARCHIVE},
@@ -926,6 +941,7 @@ static cvarTable_t cvarTable[] = {
     {&cg_simpleItemsBob, "cg_simpleItemsBob", "2", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "2"},
     {&cg_simpleItemsHeightOffset, "cg_simpleItemsHeightOffset", "8", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "18"},
     {&cg_simpleItemsRadius, "cg_simpleItemsRadius", "15", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "8", "24"},
+    {&cg_simpleItemsBrightness, "cg_simpleItemsBrightness", "1", CVAR_USERSAVE | CVAR_ARCHIVE, "0.25", "2"},
     {&cg_speedometer, "cg_speedometer", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "4"},
     {&cg_switchOnEmpty, "cg_switchOnEmpty", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_switchToEmpty, "cg_switchToEmpty", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
@@ -963,6 +979,8 @@ static cvarTable_t cvarTable[] = {
 
     {&s_announcerVolume, "s_announcerVolume", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "2"},
     {&s_killBeepVolume, "s_killBeepVolume", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "4"},
+    {&s_hitBeepVolume, "s_hitBeepVolume", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_ARCHIVE, "0", "2"},
+    {&s_damageSoundVolume, "s_damageSoundVolume", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_ARCHIVE, "0", "2"},
     {&s_playSoundVolume, "s_playSoundVolume", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_ARCHIVE, "0", "2"},
 
     {&cg_weaponConfig, "cg_weaponConfig", "", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
@@ -1005,6 +1023,8 @@ static cvarTable_t cvarTable[] = {
     {&cg_drawDemoHUD, "cg_drawDemoHUD", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_drawVersion, "cg_drawVersion", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "1"},
     {&cg_freecam, "cg_freecam", "0", 0, "0", "1"},
+    {&cl_benchmark, "cl_benchmark", "0", CVAR_ROM, NULL, NULL},
+    {&cl_benchmarkLabel, "cl_benchmarkLabel", "", CVAR_ROM, NULL, NULL},
     {&cg_followKiller, "cg_followKiller", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_ARCHIVE, "0", "1"},
     {&cg_followPowerup, "cg_followPowerup", "0", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_ARCHIVE, "0", "2"},
     {&cg_specDuelHealthArmor, "cg_specDuelHealthArmor", "1", CVAR_USERSAVE | CVAR_VM_CREATED | CVAR_REPLICATE | CVAR_ARCHIVE, "0", "3"},
@@ -1158,6 +1178,38 @@ void CG_RegisterCvars(void) {
 
     trap_Cvar_Register(NULL, "model", DEFAULT_MODEL, CVAR_USERINFO | CVAR_ARCHIVE);
     trap_Cvar_Register(NULL, "headmodel", DEFAULT_MODEL, CVAR_USERINFO | CVAR_ARCHIVE);
+}
+
+#define HUD_CVARS 32
+
+static struct {
+    const char* name;
+    int paint;
+    char value[MAX_STRING_CHARS];
+} hudCvars[HUD_CVARS];
+
+static int hudPaint, hudPaints;
+
+void CG_HudCvarsKeep(qboolean keep) {
+    hudPaint = keep ? ++hudPaints : 0;
+}
+
+static void CG_HudCvarString(const char* name, char* buffer, int size) {
+    int i, len;
+
+    if (!hudPaint) {
+        trap_Cvar_VariableStringBuffer(name, buffer, size);
+        return;
+    }
+    i = ((size_t)name >> 2) % HUD_CVARS;
+    if (hudCvars[i].name != name || hudCvars[i].paint != hudPaint) {
+        hudCvars[i].name = name;
+        hudCvars[i].paint = hudPaint;
+        trap_Cvar_VariableStringBuffer(name, hudCvars[i].value, sizeof(hudCvars[i].value));
+    }
+    len = MIN((int)strlen(hudCvars[i].value), size - 1);
+    memcpy(buffer, hudCvars[i].value, len);
+    buffer[len] = '\0';
 }
 
 void CG_UpdateCvars(void) {
@@ -2429,6 +2481,8 @@ static void CG_RegisterGraphics(void) {
         for (j = 0; j < 3; j++) {
             cgs.inlineModelMidpoints[i][j] = mins[j] + 0.5 * (maxs[j] - mins[j]);
         }
+        trap_CM_ModelReach(trap_CM_InlineModel(i), cgs.inlineModelReach[i][0], cgs.inlineModelReach[i][1]);
+        cgs.inlineModelRadius[i] = RadiusFromBounds(cgs.inlineModelReach[i][0], cgs.inlineModelReach[i][1]);
     }
 
     for (i = 1; i < MAX_MODELS; i++) {
@@ -2910,11 +2964,38 @@ static int CG_FeederCount(float feederID) {
     return count;
 }
 
-static void CG_FocusOwnScore(menuDef_t* menu, int feeder) {
-    if (cg.selectedScore != cg.focusedScore) {
-        Menu_ShowFeederSelection(menu, feeder);
-        cg.focusedScore = cg.selectedScore;
+extern menuDef_t* menuScoreboard;
+extern menuDef_t* menuEndScoreboard;
+
+static int CG_OwnScoreRow(void) {
+    int row = 0;
+    int i;
+
+    if (cg.selectedScore < 0) {
+        return -1;
     }
+    for (i = 0; i < cg.selectedScore; i++) {
+        if (cg.scores[i].team == cg.scores[cg.selectedScore].team) {
+            row++;
+        }
+    }
+    return row;
+}
+
+static void CG_ShowOwnScore(menuDef_t* menu, int feeder, int other) {
+    qboolean fresh = cg.focusedFeeder != feeder ? qtrue : qfalse;
+    int row = CG_OwnScoreRow();
+
+    if (fresh || cg.focusedRow != row) {
+        Menu_ShowFeederRow(menu, feeder, menu == menuEndScoreboard ? 0 : MAX(0, row));
+    } else {
+        Menu_ShowFeederRow(menu, feeder, -1);
+    }
+    if (other) {
+        Menu_ShowFeederRow(menu, other, fresh ? 0 : -1);
+    }
+    cg.focusedFeeder = feeder;
+    cg.focusedRow = row;
 }
 
 void CG_SetScoreSelection(void* p) {
@@ -2945,23 +3026,20 @@ void CG_SetScoreSelection(void* p) {
             feeder = FEEDER_BLUETEAM_LIST;
             other = FEEDER_REDTEAM_LIST;
         }
-        Menu_SetFeederSelection(menu, feeder, cg.selectedScore, NULL);
+        Menu_SetFeederSelection(menu, feeder, menu == menuEndScoreboard ? CG_OwnScoreRow() : cg.selectedScore, NULL);
         Menu_SetFeederSelection(menu, other, -1, NULL);
-        CG_FocusOwnScore(menu, feeder);
+        CG_ShowOwnScore(menu, feeder, other);
     } else {
         Menu_SetFeederSelection(menu, FEEDER_SCOREBOARD, cg.selectedScore, NULL);
-        CG_FocusOwnScore(menu, FEEDER_SCOREBOARD);
+        CG_ShowOwnScore(menu, FEEDER_SCOREBOARD, 0);
     }
 }
-
-extern menuDef_t* menuScoreboard;
-extern menuDef_t* menuEndScoreboard;
 
 void CG_SetScoreboardSelection(void) {
     if (!cg.snap) {
         return;
     }
-    CG_SetScoreSelection(cg.snap->ps.pm_type == PM_INTERMISSION ? menuEndScoreboard : menuScoreboard);
+    CG_SetScoreSelection(cg.predictedPlayerState.pm_type == PM_INTERMISSION ? menuEndScoreboard : menuScoreboard);
 }
 
 static clientInfo_t* CG_InfoFromScoreIndex(int index, int team, int* scoreIndex) {
@@ -3011,7 +3089,7 @@ static const char* CG_FeederColumnsFfa(score_t* sp, clientInfo_t* info, int colu
         case 12:
             return va("%4i", sp->time);
         case 13:
-            return va("%4i", sp->ping);
+            return va("%4s", CG_PingString(sp->client, sp->ping));
     }
     return "";
 }
@@ -3030,7 +3108,7 @@ static const char* CG_FeederColumnsTdm(score_t* sp, clientInfo_t* info, int colu
                 return va("%d", sp->thaws);
             return CG_FormatDamage(sp->damageDone);
         case 9:
-            return va("%i", sp->ping);
+            return CG_PingString(sp->client, sp->ping);
     }
     return "";
 }
@@ -3053,7 +3131,7 @@ static const char* CG_FeederColumnsCa(score_t* sp, clientInfo_t* info, int colum
                 return va("%d%%", sp->bestWeaponAccuracy);
             return "";
         case 11:
-            return va("%i", sp->ping);
+            return CG_PingString(sp->client, sp->ping);
     }
     return "";
 }
@@ -3072,7 +3150,7 @@ static const char* CG_FeederColumnsCtf(score_t* sp, clientInfo_t* info, int colu
         case 10:
             return va("%d", sp->defendCount);
         case 11:
-            return va("%i", sp->ping);
+            return CG_PingString(sp->client, sp->ping);
     }
     return "";
 }
@@ -3100,7 +3178,7 @@ static const char* CG_FeederItemTextRace(clientInfo_t* info, score_t* sp, int co
         case 5:
             return va("%4i", sp->time);
         case 6:
-            return va("%4i", sp->ping);
+            return va("%4s", CG_PingString(sp->client, sp->ping));
     }
     return "";
 }
@@ -3385,7 +3463,7 @@ static void CG_FeederSelection(float feederID, int index) {
     }
 
     team = (feederID == FEEDER_REDTEAM_LIST) ? TEAM_RED : TEAM_BLUE;
-    intermission = (cg.snap && cg.snap->ps.pm_type == PM_INTERMISSION) ? qtrue : qfalse;
+    intermission = cg.predictedPlayerState.pm_type == PM_INTERMISSION ? qtrue : qfalse;
 
     count = 0;
     for (i = 0; i < cg.numScores; i++) {
@@ -3511,7 +3589,7 @@ void CG_LoadHudMenu(void) {
     cgDC.runScript = &CG_RunMenuScript;
     cgDC.getTeamColor = &CG_GetTeamColor;
     cgDC.setCVar = trap_Cvar_Set;
-    cgDC.getCVarString = trap_Cvar_VariableStringBuffer;
+    cgDC.getCVarString = CG_HudCvarString;
     cgDC.getCVarValue = CG_Cvar_Get;
     cgDC.drawTextWithCursor = &CG_DrawTextWithCursor_DC;
     cgDC.setOverstrikeMode = &CG_DC_SetOverstrikeMode;

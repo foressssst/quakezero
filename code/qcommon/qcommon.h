@@ -406,6 +406,7 @@ void Cvar_Restart_f(void);
 void Cvar_CompleteCvarName(char* args, int argNum);
 
 extern int cvar_modifiedFlags;
+extern qboolean cvar_startup;
 
 #define FS_GENERAL_REF 0x01
 #define FS_UI_REF 0x02
@@ -475,6 +476,7 @@ void FS_FCloseFile(fileHandle_t f);
 
 long FS_ReadFileDir(const char* qpath, void* searchPath, qboolean unpure, void** buffer);
 long FS_ReadFile(const char* qpath, void** buffer);
+long FS_ReadOfficialFile(const char* qpath, void** buffer);
 long FS_ReadScriptFile(const char* qpath, void** buffer);
 
 void FS_ForceFlush(fileHandle_t f);
@@ -814,6 +816,8 @@ qboolean SV_ArenaValue(int num, const char* key, char* buf, int size);
 qboolean UI_GameCommand(void);
 void IN_Init(void* windowData);
 void IN_Frame(void);
+uint64_t IN_MotionUsed(void);
+void IN_MotionSince(uint64_t since, float* x, float* y);
 void IN_Shutdown(void);
 void IN_Restart(void);
 void IN_ListInputDevices(void);
@@ -861,6 +865,13 @@ qboolean Sys_VideoAudio(void* video, const short* pcm, int count);
 int Sys_VideoClose(void* video);
 char* Sys_BinaryPath(void);
 extern qboolean com_uncappedFrames;
+extern qboolean com_benchmarking;
+
+enum { COM_FT_WAIT, COM_FT_LATENCY, COM_FT_INPUT, COM_FT_EVENTS, COM_FT_SERVER, COM_FT_GAME, COM_FT_RENDER,
+       COM_FT_STEAM, COM_FT_SERVICES, COM_FT_CONFIG, COM_FT_OTHER, COM_FT_PARTS };
+
+void Com_FrameTimeParts(char* out, int size, const int* parts);
+void CL_BenchmarkSample(int us, const int* parts);
 extern qboolean com_serviceFrame;
 extern int com_demoWindowParent;
 void* Sys_SharedOpen(const char* name, int size, qboolean create);
@@ -930,6 +941,8 @@ void Sys_FreeFileList(char** list);
 void Sys_Sleep(int msec);
 
 qboolean Sys_LowPhysicalMemory(void);
+void* Sys_ReserveMemory(size_t size);
+qboolean Sys_CommitMemory(void* data, size_t size);
 void Sys_Beep(void);
 
 void Sys_SetEnv(const char* name, const char* value);

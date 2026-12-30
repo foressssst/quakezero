@@ -131,6 +131,16 @@ typedef struct {
     qboolean barrelSpinning;
 } playerEntity_t;
 
+typedef struct {
+    trajectory_t path;
+    qboolean ahead;
+    int frame;
+    int newest;
+    int time, easeTime;
+    float fraction, easeFraction;
+    vec3_t ease;
+} playerGuess_t;
+
 typedef struct centity_s {
     entityState_t currentState;
     entityState_t nextState;
@@ -151,6 +161,9 @@ typedef struct centity_s {
 
     int snapShotTime;
     int stuckAxes;
+    vec3_t steady;
+    vec3_t nextSteady;
+    playerGuess_t guess;
 
     playerEntity_t pe;
 
@@ -511,6 +524,9 @@ typedef struct {
     qboolean registered;
     qhandle_t models[MAX_ITEM_MODELS];
     qhandle_t icon;
+    qboolean lit;
+    qhandle_t iconBright;
+    qhandle_t iconDim;
 } itemInfo_t;
 
 typedef struct {
@@ -536,6 +552,7 @@ typedef struct {
     int fadeTime;
     int sender;
     uint64_t steamId;
+    qhandle_t avatar;
     qhandle_t icon;
     char text[CHAT_LINE_TEXT];
 } chatLine_t;
@@ -584,6 +601,9 @@ typedef struct {
 
     float frameInterpolation;
     float timeFraction;
+    qboolean benchmarkView;
+    vec3_t benchmarkOrigin;
+    vec3_t benchmarkAngles;
     qboolean viewExtrapolate;
 
     qboolean thisFrameTeleport;
@@ -648,7 +668,8 @@ typedef struct {
     int scoresRequestTime;
     int numScores;
     int selectedScore;
-    int focusedScore;
+    int focusedFeeder;
+    int focusedRow;
     int teamScores[2];
     score_t scores[MAX_CLIENTS];
     qboolean showScores;
@@ -737,6 +758,7 @@ typedef struct {
     int warmupState;
     int lastAutoFireTime;
     int lastOwnFiringTime;
+    int ackedCommandTime;
 
     qboolean serverEventsValid;
     int serverEvents;
@@ -1473,6 +1495,8 @@ typedef struct {
     int numInlineModels;
     qhandle_t inlineDrawModel[MAX_MODELS];
     vec3_t inlineModelMidpoints[MAX_MODELS];
+    vec3_t inlineModelReach[MAX_MODELS][2];
+    float inlineModelRadius[MAX_MODELS];
 
     clientInfo_t clientinfo[CG_NET_INDEXES];
 
@@ -1589,6 +1613,8 @@ extern vmCvar_t cg_draw2D;
 extern vmCvar_t cg_drawDemoHUD;
 extern vmCvar_t cg_drawVersion;
 extern vmCvar_t cg_freecam;
+extern vmCvar_t cl_benchmark;
+extern vmCvar_t cl_benchmarkLabel;
 extern qboolean cg_demoCursor;
 qboolean CG_MenuHoldsKeys(void);
 void CG_DemoCursorFrame(void);
@@ -1609,6 +1635,7 @@ extern vmCvar_t cg_bob;
 extern vmCvar_t cg_fallKick;
 extern vmCvar_t cg_smoothStep;
 extern vmCvar_t cg_smoothDucking;
+extern vmCvar_t cg_smoothPlayers;
 extern vmCvar_t cg_gun_frame;
 extern vmCvar_t cg_gun_x;
 extern vmCvar_t cg_gun_y;
@@ -1670,6 +1697,7 @@ extern vmCvar_t cg_skipItems;
 extern vmCvar_t cg_simpleItemsBob;
 extern vmCvar_t cg_simpleItemsHeightOffset;
 extern vmCvar_t cg_simpleItemsRadius;
+extern vmCvar_t cg_simpleItemsBrightness;
 extern vmCvar_t cg_fov;
 extern vmCvar_t cg_zoomFov;
 extern vmCvar_t cg_thirdPersonRange;
@@ -1741,6 +1769,7 @@ extern vmCvar_t cg_kickScale;
 extern vmCvar_t cg_damagePlum;
 extern vmCvar_t cg_damagePlumColorStyle;
 extern vmCvar_t cg_armorTiered;
+extern vmCvar_t cg_latencyStats;
 extern vmCvar_t cg_announcer;
 extern vmCvar_t cg_autoHop;
 extern vmCvar_t cg_predictLocalRailshots;
@@ -1764,6 +1793,7 @@ extern vmCvar_t cg_forceTeamSkin;
 extern vmCvar_t cg_forceBlueTeamModel;
 extern vmCvar_t cg_forceRedTeamModel;
 extern vmCvar_t cg_hitBeep;
+extern vmCvar_t cg_predictHitBeep;
 extern vmCvar_t cg_voiceChatIndicator;
 extern vmCvar_t cg_killBeep;
 extern vmCvar_t cg_lightningImpactCap;
@@ -1827,6 +1857,8 @@ extern vmCvar_t cg_obituaryDirectHit;
 extern vmCvar_t cg_obituaryHighlight;
 extern vmCvar_t s_announcerVolume;
 extern vmCvar_t s_killBeepVolume;
+extern vmCvar_t s_hitBeepVolume;
+extern vmCvar_t s_damageSoundVolume;
 extern vmCvar_t s_playSoundVolume;
 
 extern vmCvar_t cg_chatbeep;
@@ -1844,6 +1876,7 @@ extern vmCvar_t cg_teamOutline;
 extern vmCvar_t cg_teamOutlineColor;
 extern vmCvar_t cg_teamOutlineEdge;
 extern vmCvar_t cg_freezeTotals;
+extern vmCvar_t cg_drawScoreGap;
 extern vmCvar_t cg_enemyOutline;
 extern vmCvar_t cg_enemyOutlineColor;
 extern vmCvar_t cg_enemyOutlineEdge;
@@ -1857,6 +1890,7 @@ extern vmCvar_t cg_impactSparksVelocity;
 extern vmCvar_t cg_muzzleFlash;
 extern vmCvar_t cg_plasmaStyle;
 extern vmCvar_t cg_railStyle;
+extern vmCvar_t cg_railCenter;
 extern vmCvar_t cg_svFps;
 extern vmCvar_t cg_projectileNudge;
 extern vmCvar_t cg_autoProjectileNudge;
@@ -1975,6 +2009,7 @@ int         CG_RaceCheckpointsLeft(void);
 const char* CG_FormatRaceTime(int msec);
 int         CG_GetOvertimeCount(void);
 qboolean    CG_LocalPlayerLeads(void);
+qboolean    CG_ScoreGap(int* gap);
 const char* CG_TranslateMapName(const char* mapname);
 void        CG_CacheCountryFlags(void);
 qhandle_t   CG_CountryFlagShader(const char* country);
@@ -2036,6 +2071,10 @@ extern char teamChat2[256];
 
 void CG_AddLagometerFrameInfo(void);
 void CG_AddLagometerSnapshotInfo(snapshot_t* snap);
+#define SCORE_PING_MAX 999
+#define SCORE_PING_UNKNOWN -2
+int CG_ScorePing(int clientNum, int ping);
+const char* CG_PingString(int clientNum, int ping);
 #define FRAG_MESSAGE_Y 153
 #define WARMUP_PRINT_Y 132
 void CG_CenterPrint(const char* str, int y, float scale);
@@ -2112,6 +2151,7 @@ void CG_ResolveHeadSkinName(clientInfo_t* ci, qboolean modelForced, qboolean ski
 void CG_UpdateAllModelScales(void);
 
 void CG_BuildSolidList(void);
+void CG_KeepBodies(const snapshot_t* snap);
 int CG_PointContents(const vec3_t point, int passEntityNum);
 void CG_Trace(trace_t* result, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int skipNumber, int mask);
 void CG_CapsuleTrace(trace_t* result, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int skipNumber, int mask);
@@ -2120,7 +2160,7 @@ void CG_ResetPredictionCache(void);
 void CG_LoadDeferredPlayers(void);
 void CG_LoadAvatars(void);
 qhandle_t CG_PlayerAvatar(const clientInfo_t* ci);
-qhandle_t CG_ClubFlag(const clientInfo_t* ci);
+qhandle_t CG_ClubFlag(uint64_t steamId);
 void CG_ReloadOtherClients(void);
 void CG_SetEndScoreboardMenu(void);
 
@@ -2164,6 +2204,7 @@ void CG_ShotgunFire(entityState_t* es);
 void CG_Bullet(vec3_t origin, int sourceEntityNum, vec3_t normal, qboolean flesh, int fleshEntityNum);
 
 void CG_RailTrail(clientInfo_t* ci, vec3_t start, vec3_t end);
+void CG_RailFromCenter(int clientNum, vec3_t start);
 typedef enum { BRIGHTWEAPON_ON_MAP, BRIGHTWEAPON_OWN_VIEW, BRIGHTWEAPON_CARRIED } brightWeapon_t;
 qboolean CG_BrightWeapon(refEntity_t* ent, int weaponNum, int owner, brightWeapon_t kind);
 void CG_BrightWeaponOutline(const refEntity_t* ent);
@@ -2262,6 +2303,7 @@ void CG_SpecFollowKiller(int clientNum);
 localEntity_t* CG_MakeExplosion(vec3_t origin, vec3_t dir, qhandle_t hModel, qhandle_t shader, int msec, qboolean isSprite);
 
 void CG_ProcessSnapshots(void);
+void CG_SteadyOrigin(const centity_t* cent, float f, vec3_t origin);
 void CG_DemoRewind(int snapshotNum, int serverCommandSequence);
 
 void CG_LoadingString(const char* s);
@@ -2360,6 +2402,7 @@ clipHandle_t trap_CM_InlineModel(int index);
 clipHandle_t trap_CM_TempBoxModel(const vec3_t mins, const vec3_t maxs);
 clipHandle_t trap_CM_TempCapsuleModel(const vec3_t mins, const vec3_t maxs);
 int trap_CM_PointContents(const vec3_t p, clipHandle_t model);
+void trap_CM_ModelReach(clipHandle_t model, vec3_t mins, vec3_t maxs);
 int trap_CM_TransformedPointContents(const vec3_t p, clipHandle_t model, const vec3_t origin, const vec3_t angles);
 void trap_CM_BoxTrace(trace_t* results, const vec3_t start, const vec3_t end, const vec3_t mins, const vec3_t maxs, clipHandle_t model, int brushmask);
 void trap_CM_CapsuleTrace(trace_t* results, const vec3_t start, const vec3_t end, const vec3_t mins, const vec3_t maxs, clipHandle_t model, int brushmask);
@@ -2415,6 +2458,7 @@ void trap_GetGlconfig(glconfig_t* glconfig);
 void trap_GetGameState(gameState_t* gamestate);
 void trap_GetFollowTarget(followTarget_t* target);
 void trap_SetFollowTarget(const followTarget_t* target);
+qboolean trap_BenchmarkView(vec3_t origin, vec3_t angles);
 
 void trap_GetCurrentSnapshotNumber(int* snapshotNumber, int* serverTime);
 
@@ -2466,6 +2510,7 @@ void trap_R_GetGlyphInfo(int fontIndex, int charValue, glyphInfo_t* glyph);
 void trap_IME_SetCompositionFont(int fontIndex, float scale);
 int trap_R_Font_Register(const char* name);
 void CG_PaintHudMenus(void);
+void CG_HudCvarsKeep(qboolean keep);
 int CG_HudFontSuspend(void);
 void CG_HudFontResume(int depth);
 void CG_DrawTextInFont(float x, float y, int engineFont, float scale, const vec4_t color, const char* text, int style);
@@ -2569,3 +2614,5 @@ extern vmCvar_t cg_damageSound;
 extern vmCvar_t cg_stackHitSounds;
 extern vmCvar_t cg_stackHitSoundsTimeout;
 void CG_OSP_HitBeepDamage(int damage);
+void CG_PredictedHitBeep(int shotTime, int weapon);
+qboolean CG_TakeHeardPlum(int weapon);

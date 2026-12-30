@@ -20,6 +20,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "tr_local.h"
+#include "../renderercommon/tr_worldlist.h"
 
 void RB_CheckOverflow( int verts, int indexes ) {
 	if (tess.numVertexes + verts < SHADER_MAX_VERTEXES
@@ -105,6 +106,55 @@ void RB_AddQuadStampExt( const vec3_t origin, const vec3_t left, const vec3_t up
 
 	tess.numVertexes += 4;
 	tess.numIndexes += 6;
+}
+
+void RB_AddQuads2D( const quad2D_t *quads, int count ) {
+#ifdef USE_VBO
+	VBO_Flush();
+#endif
+
+	for ( ; count > 0; count--, quads++ ) {
+		int vertex, index;
+		glIndex_t *indexes;
+		vec4_t *xyz;
+		vec2_t *st;
+
+		RB_CHECKOVERFLOW( 4, 6 );
+#ifdef USE_VBO
+		tess.surfType = SF_TRIANGLES;
+#endif
+
+		vertex = tess.numVertexes;
+		index = tess.numIndexes;
+		tess.numVertexes += 4;
+		tess.numIndexes += 6;
+
+		indexes = &tess.indexes[index];
+		indexes[0] = vertex + 3;
+		indexes[1] = vertex + 0;
+		indexes[2] = vertex + 2;
+		indexes[3] = vertex + 2;
+		indexes[4] = vertex + 0;
+		indexes[5] = vertex + 1;
+
+		tess.vertexColors[vertex + 0] =
+		tess.vertexColors[vertex + 1] =
+		tess.vertexColors[vertex + 2] =
+		tess.vertexColors[vertex + 3] = quads->color;
+
+		xyz = &tess.xyz[vertex];
+		xyz[0][0] = xyz[3][0] = quads->x0;
+		xyz[1][0] = xyz[2][0] = quads->x1;
+		xyz[0][1] = xyz[1][1] = quads->y0;
+		xyz[2][1] = xyz[3][1] = quads->y1;
+		xyz[0][2] = xyz[1][2] = xyz[2][2] = xyz[3][2] = 0;
+
+		st = &tess.texCoords[0][vertex];
+		st[0][0] = st[3][0] = quads->s0;
+		st[1][0] = st[2][0] = quads->s1;
+		st[0][1] = st[1][1] = quads->t0;
+		st[2][1] = st[3][1] = quads->t1;
+	}
 }
 
 void RB_AddQuadStamp2( float x, float y, float w, float h, float s1, float t1, float s2, float t2, color4ub_t color ) {
@@ -235,6 +285,20 @@ static void RB_SurfacePolychain( const srfPoly_t *p ) {
 	tess.numVertexes = numv;
 }
 
+#ifdef USE_VBO
+static void RB_StartVBO( surfaceType_t type, int item ) {
+	if ( tess.vboIndex == 0 ) {
+		RB_EndSurface();
+		RB_BeginSurface( tess.shader, tess.fogNum );
+		tess.numIndexes = 1;
+		tess.numVertexes = 0;
+		VBO_ClearQueue();
+	}
+	tess.surfType = type;
+	tess.vboIndex = item;
+}
+#endif
+
 static void RB_SurfaceTriangles( const srfTriangles_t *srf ) {
 	int			i;
 	const drawVert_t	*dv;
@@ -242,26 +306,11 @@ static void RB_SurfaceTriangles( const srfTriangles_t *srf ) {
 	float		*texCoords0;
 	float		*texCoords1;
 	uint32_t	*color;
-#ifdef USE_LEGACY_DLIGHTS
-	int			dlightBits;
-#endif
 
 #ifdef USE_VBO
-#ifdef USE_LEGACY_DLIGHTS
-	if ( tess.allowVBO && srf->vboItemIndex && !srf->dlightBits[ backEnd.smpFrame ] ) {
-#else
 	if ( tess.allowVBO && srf->vboItemIndex ) {
-#endif
-		if ( tess.vboIndex == 0 ) {
-			RB_EndSurface();
-			RB_BeginSurface( tess.shader, tess.fogNum );
-			tess.numIndexes = 1;
-			tess.numVertexes = 0;
-			VBO_ClearQueue();
-		}
-		tess.surfType = SF_TRIANGLES;
-		tess.vboIndex = srf->vboItemIndex;
-		VBO_QueueItem( srf->vboItemIndex );
+		RB_StartVBO( SF_TRIANGLES, srf->vboItemIndex );
+		VBO_QueueItem( srf->vboItemIndex, srf->dlightBits[ backEnd.smpFrame ] );
 		return;
 	}
 
@@ -271,8 +320,7 @@ static void RB_SurfaceTriangles( const srfTriangles_t *srf ) {
 	RB_CHECKOVERFLOW( srf->numVerts, srf->numIndexes );
 
 #ifdef USE_LEGACY_DLIGHTS
-	dlightBits = srf->dlightBits[ backEnd.smpFrame ];
-	tess.dlightBits |= dlightBits;
+	tess.dlightBits |= srf->dlightBits[ backEnd.smpFrame ];
 #endif
 
 #ifdef USE_VBO
@@ -321,11 +369,6 @@ static void RB_SurfaceTriangles( const srfTriangles_t *srf ) {
 
 		Com_Memcpy( color, dv->color, sizeof( *color ) );
 	}
-#ifdef USE_LEGACY_DLIGHTS
-	for ( i = 0 ; i < srf->numVerts ; i++ ) {
-		tess.vertexDlightBits[ tess.numVertexes + i] = dlightBits;
-	}
-#endif
 	tess.numVertexes += srf->numVerts;
 }
 
@@ -606,6 +649,26 @@ static void RB_SurfaceLightningBolt( void ) {
 	}
 }
 
+#ifdef USE_SIMD
+static simdNormals_t meshNormals;
+
+static void LerpMeshVertexes_simd( const md3Surface_t *surf, float backlerp ) {
+	const short *vertexes = (const short *)((const byte *)surf + surf->ofsXyzNormals);
+	const short *to = vertexes + backEnd.currentEntity->e.frame * surf->numVerts * 4;
+	const short *from = vertexes + backEnd.currentEntity->e.oldframe * surf->numVerts * 4;
+	float *xyz = tess.xyz[tess.numVertexes];
+	float *normal = tess.normal[tess.numVertexes];
+
+	if ( meshNormals.lat[0][2] == 0.0f ) {
+		Simd_InitNormals( &meshNormals, tr.sinTable, FUNCTABLE_SIZE );
+	}
+	if ( backlerp == 0 ) {
+		Simd_CopyMesh( &meshNormals, to, surf->numVerts, MD3_XYZ_SCALE, xyz, normal );
+	} else {
+		Simd_LerpMesh( &meshNormals, from, to, surf->numVerts, MD3_XYZ_SCALE, backlerp, xyz, normal );
+	}
+}
+#else
 static void VectorArrayNormalize(vec4_t *normals, unsigned int count)
 {
     while ( count-- ) {
@@ -699,19 +762,31 @@ static void LerpMeshVertexes_scalar(md3Surface_t *surf, float backlerp)
    	}
 }
 
+#endif
+
 static void LerpMeshVertexes(md3Surface_t *surf, float backlerp)
 {
+#ifdef USE_SIMD
+	LerpMeshVertexes_simd( surf, backlerp );
+#else
 	LerpMeshVertexes_scalar( surf, backlerp );
+#endif
+}
+
+void RB_WriteMesh( void ) {
+	const md3Surface_t *mesh = tess.mesh;
+
+	Com_Memcpy( tess.indexes, (const byte *)mesh + mesh->ofsTriangles, mesh->numTriangles * 3 * sizeof( tess.indexes[0] ) );
+	Com_Memcpy( tess.texCoords[0], (const byte *)mesh + mesh->ofsSt, mesh->numVerts * sizeof( vec2_t ) );
+	tess.mesh = NULL;
 }
 
 static void RB_SurfaceMesh(md3Surface_t *surface) {
 	int				j;
 	float			backlerp;
 	int				*triangles;
-	float			*texCoords;
 	int				indexes;
 	int				Bob, Doug;
-	int				numVerts;
 
 #ifdef USE_VBO
 	VBO_Flush();
@@ -731,22 +806,27 @@ static void RB_SurfaceMesh(md3Surface_t *surface) {
 
 	LerpMeshVertexes (surface, backlerp);
 
+	if ( tess.numVertexes == 0 && tess.numIndexes == 0 ) {
+		tess.mesh = surface;
+		tess.numVertexes = surface->numVerts;
+		tess.numIndexes = surface->numTriangles * 3;
+		return;
+	}
+
 	triangles = (int *) ((byte *)surface + surface->ofsTriangles);
 	indexes = surface->numTriangles * 3;
 	Bob = tess.numIndexes;
 	Doug = tess.numVertexes;
-	for (j = 0 ; j < indexes ; j++) {
+	j = 0;
+#ifdef USE_SIMD
+	j = Simd_OffsetIndexes( triangles, indexes, Doug, &tess.indexes[Bob] );
+#endif
+	for ( ; j < indexes ; j++) {
 		tess.indexes[Bob + j] = Doug + triangles[j];
 	}
 	tess.numIndexes += indexes;
 
-	texCoords = (float *) ((byte *)surface + surface->ofsSt);
-
-	numVerts = surface->numVerts;
-	for ( j = 0; j < numVerts; j++ ) {
-		tess.texCoords[0][Doug + j][0] = texCoords[j*2+0];
-		tess.texCoords[0][Doug + j][1] = texCoords[j*2+1];
-	}
+	Com_Memcpy( tess.texCoords[0][Doug], (const byte *)surface + surface->ofsSt, surface->numVerts * sizeof( vec2_t ) );
 
 	tess.numVertexes += surface->numVerts;
 
@@ -761,26 +841,11 @@ static void RB_SurfaceFace( const srfSurfaceFace_t *surf ) {
 	int			ndx;
 	int			Bob;
 	int			numPoints;
-#ifdef USE_LEGACY_DLIGHTS
-	int			dlightBits;
-#endif
 
 #ifdef USE_VBO
-#ifdef USE_LEGACY_DLIGHTS
-	if ( tess.allowVBO && surf->vboItemIndex && !surf->dlightBits[ backEnd.smpFrame ] ) {
-#else
 	if ( tess.allowVBO && surf->vboItemIndex ) {
-#endif
-		if ( tess.vboIndex == 0 ) {
-			RB_EndSurface();
-			RB_BeginSurface( tess.shader, tess.fogNum );
-			tess.numIndexes = 1;
-			tess.numVertexes = 0;
-			VBO_ClearQueue();
-		}
-		tess.surfType = SF_FACE;
-		tess.vboIndex = surf->vboItemIndex;
-		VBO_QueueItem( surf->vboItemIndex );
+		RB_StartVBO( SF_FACE, surf->vboItemIndex );
+		VBO_QueueItem( surf->vboItemIndex, surf->dlightBits[ backEnd.smpFrame ] );
 		return;
 	}
 
@@ -794,8 +859,7 @@ static void RB_SurfaceFace( const srfSurfaceFace_t *surf ) {
 #endif
 
 #ifdef USE_LEGACY_DLIGHTS
-	dlightBits = surf->dlightBits[ backEnd.smpFrame ];
-	tess.dlightBits |= dlightBits;
+	tess.dlightBits |= surf->dlightBits[ backEnd.smpFrame ];
 #endif
 
 	indices = ( unsigned * ) ( ( ( char  * ) surf ) + surf->ofsIndices );
@@ -836,9 +900,6 @@ static void RB_SurfaceFace( const srfSurfaceFace_t *surf ) {
 			tess.texCoords[1][ndx][1] = v[6];
 		}
 		* ( unsigned int * ) &tess.vertexColors[ndx] = * ( unsigned int * ) &v[7];
-#ifdef USE_LEGACY_DLIGHTS
-		tess.vertexDlightBits[ndx] = dlightBits;
-#endif
 	}
 
 	tess.numVertexes += surf->numPoints;
@@ -952,27 +1013,11 @@ static void RB_SurfaceGrid( srfGridMesh_t *cv ) {
 	float	lodError;
 	int		lodWidth, lodHeight;
 	int		numVertexes;
-#ifdef USE_LEGACY_DLIGHTS
-	int		dlightBits;
-	int		*vDlightBits;
-#endif
 
 #ifdef USE_VBO_GRID
-#ifdef USE_LEGACY_DLIGHTS
-	if ( tess.allowVBO && cv->vboItemIndex && !cv->dlightBits[ backEnd.smpFrame ] ) {
-#else
 	if ( tess.allowVBO && cv->vboItemIndex ) {
-#endif
-		if ( tess.vboIndex == 0 ) {
-			RB_EndSurface();
-			RB_BeginSurface( tess.shader, tess.fogNum );
-			tess.numIndexes = 1;
-			tess.numVertexes = 0;
-			VBO_ClearQueue();
-		}
-		tess.surfType = SF_GRID;
-		tess.vboIndex = cv->vboItemIndex;
-		VBO_QueueItem( cv->vboItemIndex );
+		RB_StartVBO( SF_GRID, cv->vboItemIndex );
+		VBO_QueueItem( cv->vboItemIndex, cv->dlightBits[ backEnd.smpFrame ] );
 		return;
 	}
 
@@ -984,8 +1029,7 @@ static void RB_SurfaceGrid( srfGridMesh_t *cv ) {
 #endif
 
 #ifdef USE_LEGACY_DLIGHTS
-	dlightBits = cv->dlightBits[ backEnd.smpFrame ];
-	tess.dlightBits |= dlightBits;
+	tess.dlightBits |= cv->dlightBits[ backEnd.smpFrame ];
 #endif
 
 #ifdef USE_VBO_GRID
@@ -1063,9 +1107,6 @@ static void RB_SurfaceGrid( srfGridMesh_t *cv ) {
 		texCoords0 = tess.texCoords[0][numVertexes];
 		texCoords1 = tess.texCoords[1][numVertexes];
 		color = &tess.vertexColors[numVertexes].u32;
-#ifdef USE_LEGACY_DLIGHTS
-		vDlightBits = &tess.vertexDlightBits[numVertexes];
-#endif
 		for ( i = 0 ; i < rows ; i++ ) {
 			for ( j = 0 ; j < lodWidth ; j++ ) {
 				dv = cv->verts + heightTable[ used + i ] * cv->width
@@ -1094,9 +1135,6 @@ static void RB_SurfaceGrid( srfGridMesh_t *cv ) {
 					normal += 4;
 				}
 				Com_Memcpy( color, dv->color, sizeof( *color ) );
-#ifdef USE_LEGACY_DLIGHTS
-				*vDlightBits++ = dlightBits;
-#endif
 				xyz += 4;
 				texCoords0 += 2;
 				color++;
@@ -1255,6 +1293,29 @@ static void RB_SurfaceFlare( srfFlare_t *surf ) {
 static void RB_SurfaceSkip( void *surf ) {
 }
 
+static void RB_SurfaceWorldRun( const srfWorldRun_t *run ) {
+	const worldList_t *list = tr.world->list;
+	const int last = run->first + run->count - 1;
+	uint32_t bits;
+	int w;
+
+#ifdef USE_VBO
+	if ( tess.allowVBO ) {
+		RB_StartVBO( SF_WORLD_RUN, run->first );
+		VBO_QueueRun( run );
+		return;
+	}
+#endif
+
+	for ( w = run->first >> 5; w <= last >> 5; w++ ) {
+		for ( bits = World_Word( run->view->visible, w, run->first, last ); bits; bits &= bits - 1 ) {
+			surfaceType_t *surface = list->surfaces[ w * 32 + World_FirstBit( bits ) ]->data;
+
+			rb_surfaceTable[ *surface ]( surface );
+		}
+	}
+}
+
 void (*rb_surfaceTable[SF_NUM_SURFACE_TYPES])( void *) = {
 	(void(*)(void*))RB_SurfaceBad,
 	(void(*)(void*))RB_SurfaceSkip,
@@ -1266,5 +1327,6 @@ void (*rb_surfaceTable[SF_NUM_SURFACE_TYPES])( void *) = {
 	(void(*)(void*))RB_MDRSurfaceAnim,
 	(void(*)(void*))RB_IQMSurfaceAnim,
 	(void(*)(void*))RB_SurfaceFlare,
-	(void(*)(void*))RB_SurfaceEntity
+	(void(*)(void*))RB_SurfaceEntity,
+	(void(*)(void*))RB_SurfaceWorldRun
 };

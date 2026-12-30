@@ -595,6 +595,7 @@ static void BR_ShowDetails(const brServer_t* s) {
 
 static char brPendingInfo[MAX_ADDRESSLENGTH];
 static char brPendingName[64];
+static char brPendingPassword[MAX_ADDRESSLENGTH];
 
 static void BR_ShowGameInfo(const brServer_t* s) {
     br.modal = BR_MODAL_INFO;
@@ -1983,6 +1984,12 @@ void UI_Browser_ShowGameInfo(const char* address, const char* name) {
     Menus_ActivateByName("browser");
 }
 
+void UI_Browser_AskPassword(const char* address) {
+    Q_strncpyz(brPendingPassword, address, sizeof(brPendingPassword));
+    Menus_CloseAll();
+    Menus_ActivateByName("browser");
+}
+
 void UI_Browser_Open(void) {
     menuDef_t* menu = Menus_FindByName("browser");
     itemDef_t* item = menu ? Menu_FindItemByName(menu, "browser") : NULL;
@@ -2016,6 +2023,15 @@ void UI_Browser_Open(void) {
         }
         brPendingInfo[0] = '\0';
         BR_ShowGameInfo(&s);
+    }
+    if (brPendingPassword[0]) {
+        brServer_t s;
+
+        Com_Memset(&s, 0, sizeof(s));
+        Q_strncpyz(s.address, brPendingPassword, sizeof(s.address));
+        s.password = qtrue;
+        brPendingPassword[0] = '\0';
+        BR_Join(&s);
     }
     trap_Cvar_Set("ui_netSource", "2");
     trap_Cvar_Update(&ui_netSource);

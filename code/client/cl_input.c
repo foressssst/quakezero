@@ -578,9 +578,40 @@ static void CL_MouseFilterEnd(void) {
 
 static FILE* mouseAccelLog;
 static qboolean cl_stillFrame;
+static lateTurn_t cl_lateTurn;
+
+#define LATE_TURN_GUARD 0.25f
+#define LATE_TURN_GUARD_MAX 15.0f
+
+void CL_LateTurnMark(lateTurn_t* mark) {
+    *mark = cl_lateTurn;
+    if (clc.demoplaying) {
+        mark->yawScale = mark->pitchScale = 0.0f;
+        mark->guard = LATE_TURN_GUARD;
+    }
+}
+
+void CL_LateTurnRead(const lateTurn_t* mark, float* yaw, float* pitch) {
+    float x, y;
+
+    IN_MotionSince(mark->time, &x, &y);
+    *yaw = x * mark->yawScale;
+    *pitch = y * mark->pitchScale;
+}
+
+static void CL_LateTurnUpdate(float sensitivity, float moved) {
+    const float cpi = m_cpi->value != 0.0f ? 2.54f / (m_cpi->value * 0.022f) : 1.0f;
+    qboolean turns = !m_filter->integer && !in_strafe.active && !cg_ignoreMouseInput->integer && !(Key_GetCatcher() & ~0x10);
+
+    cl_lateTurn.time = IN_MotionUsed();
+    cl_lateTurn.yawScale = turns ? -m_yaw->value * cpi * sensitivity : 0.0f;
+    cl_lateTurn.pitchScale = turns && (in_mlooking || cl_freelook->integer) ? m_pitch->value * cpi * sensitivity : 0.0f;
+    cl_lateTurn.guard = MIN(MAX(LATE_TURN_GUARD + 2.0f * moved, 0.8f * cl_lateTurn.guard), LATE_TURN_GUARD_MAX);
+}
 
 void CL_MouseMove(usercmd_t* cmd) {
     qboolean debug = cl_mouseAccelDebug->integer != 0;
+    float before[2] = {cl.viewangles[PITCH], cl.viewangles[YAW]};
     float mx, my;
     float sensitivity;
     float rate, power;
@@ -665,6 +696,7 @@ void CL_MouseMove(usercmd_t* cmd) {
     my *= sensitivity;
 
     if (mx == 0.0f && my == 0.0f && !m_filter->integer) {
+        CL_LateTurnUpdate(sensitivity, 0.0f);
         return;
     }
 
@@ -691,6 +723,8 @@ void CL_MouseMove(usercmd_t* cmd) {
     }
 
     CL_MouseFilterEnd();
+
+    CL_LateTurnUpdate(sensitivity, MAX(fabs(cl.viewangles[PITCH] - before[0]), fabs(cl.viewangles[YAW] - before[1])));
 }
 
 void CL_CmdButtons(usercmd_t* cmd) {
@@ -781,9 +815,26 @@ qboolean CL_GetPendingCmd(usercmd_t* ucmd) {
     return qtrue;
 }
 
+static qboolean CL_NeedsLongCommands(void) {
+    const usercmd_t* cmd = &cl.cmds[cl.cmdNumber & CMD_MASK];
+    const playerState_t* ps = &cl.snap.ps;
+    const qboolean slow = (qboolean)(cmd->upmove < 0 || (ps->pm_flags & PMF_DUCKED) || ps->groundEntityNum == ENTITYNUM_NONE);
+    const float limit = slow ? CL_CMD_SLOW_SPEED : CL_CMD_STILL_SPEED;
+
+    return (qboolean)((cmd->forwardmove || cmd->rightmove) && VectorLengthSquared(ps->velocity) < limit * limit);
+}
+
+static qboolean CL_FixedCommands(void) {
+    if (com_maxfps->integer <= 0 || com_maxfps->integer > 250) {
+        return (qboolean)!(cl_cmdPerFrame->integer && CL_IsQzServer() && !CL_NeedsLongCommands());
+    }
+    return (qboolean)(com_maxfps->integer < 30);
+}
+
 void CL_CreateNewCommands(void) {
     usercmd_t cmd;
     int cmdNum;
+    qboolean fixed;
     int credit;
     int steps = 1;
     int now;
@@ -816,10 +867,9 @@ void CL_CreateNewCommands(void) {
         credit = CL_CMD_CREDIT_MAX;
     }
     cl_cmdCredit = credit;
+    fixed = CL_FixedCommands();
     if (clc.state == CA_ACTIVE && cl.cmdNumber > 0) {
         int last = cl.cmds[cl.cmdNumber & CMD_MASK].serverTime;
-        int maxfps = com_maxfps->integer;
-        qboolean fixed = (maxfps <= 0 || maxfps > 250) ? (qboolean)!(cl_cmdPerFrame->integer && CL_IsQzServer()) : (qboolean)(maxfps < 30);
         qboolean fire = (qboolean)(((cmd.buttons | cl_pendingButtons) & BUTTON_ATTACK) &&
                                    !(cl.cmds[cl.cmdNumber & CMD_MASK].buttons & BUTTON_ATTACK) && credit >= -CL_CMD_MSEC);
 
@@ -853,7 +903,7 @@ void CL_CreateNewCommands(void) {
     cl_pendingButtons = 0;
     cl_pendingUp = 0;
     cl_pendingValid = qfalse;
-    cl_cmdCredit = credit - CL_CMD_MSEC;
+    cl_cmdCredit = fixed ? credit - CL_CMD_MSEC : 0;
 
     for (i = steps - 1; i >= 0; i--) {
         cl.cmdNumber++;
@@ -866,6 +916,10 @@ void CL_CreateNewCommands(void) {
         cl_pendingCmd.serverTime = now;
         cl_pendingValid = qtrue;
     }
+}
+
+static qboolean CL_SameDirection(signed char a, signed char b) {
+    return (qboolean)((a > 0) == (b > 0) && (a < 0) == (b < 0));
 }
 
 static qboolean CL_CommandChangedSinceSent(int oldPacketNum) {
@@ -885,12 +939,17 @@ static qboolean CL_CommandChangedSinceSent(int oldPacketNum) {
         if (cmd->buttons != sent->buttons || cmd->weapon != sent->weapon || cmd->weaponPrimary != sent->weaponPrimary) {
             return qtrue;
         }
+        if (!CL_SameDirection(cmd->forwardmove, sent->forwardmove) || !CL_SameDirection(cmd->rightmove, sent->rightmove) ||
+            !CL_SameDirection(cmd->upmove, sent->upmove)) {
+            return qtrue;
+        }
     }
     return qfalse;
 }
 
 qboolean CL_ReadyToSendPacket(void) {
     int oldPacketNum;
+    int period;
     int delta;
 
     if (clc.demoplaying || clc.state == CA_CINEMATIC) {
@@ -926,12 +985,15 @@ qboolean CL_ReadyToSendPacket(void) {
     if (CL_CommandChangedSinceSent(oldPacketNum)) {
         return qtrue;
     }
-    delta = (int)((com_frameStartUs - cl.outPackets[oldPacketNum].p_realtimeUs + 500) / 1000);
-    if (delta < 1000 / cl_maxpackets->integer) {
-        return qfalse;
+    period = 1000 / cl_maxpackets->integer;
+    if (clc.state == CA_ACTIVE && CL_FixedCommands()) {
+        if ((cl.cmdNumber - cl.outPackets[oldPacketNum].p_cmdNumber) * CL_CMD_MSEC >= period) {
+            return qtrue;
+        }
+        period += CL_CMD_MSEC;
     }
-
-    return qtrue;
+    delta = (int)((com_frameStartUs - cl.outPackets[oldPacketNum].p_realtimeUs + 500) / 1000);
+    return (qboolean)(delta >= period);
 }
 
 void CL_WritePacket(void) {

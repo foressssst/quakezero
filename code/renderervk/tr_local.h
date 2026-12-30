@@ -91,6 +91,8 @@ typedef uint32_t glIndex_t;
 #define	REFENTITYNUM_BITS	12
 #define	REFENTITYNUM_MASK	((1<<REFENTITYNUM_BITS) - 1)
 #define	MAX_REFENTITIES		((1<<REFENTITYNUM_BITS) - 1)
+#define	RF_STAYS_ON_SCREEN	( RF_FIRST_PERSON | RF_DEPTHHACK | RF_VIEW_LOCKED )
+
 #define	REFENTITYNUM_WORLD	((1<<REFENTITYNUM_BITS) - 1)
 #define SHADERNUM_BITS	14
 #define MAX_SHADERS		(1<<SHADERNUM_BITS)
@@ -404,6 +406,7 @@ typedef struct shader_s {
 	int			sortedIndex;
 
 	float		sort;
+	qboolean	beforeWorld;
 
 	qboolean	defaultShader;
 
@@ -486,7 +489,6 @@ typedef struct {
 	int			rdflags;
 
 	byte		areamask[MAX_MAP_AREA_BYTES];
-	qboolean	areamaskModified;
 
 	double		floatTime;
 
@@ -599,6 +601,8 @@ typedef struct {
 	unsigned int num_dlights;
 	struct dlight_s	*dlights;
 #endif
+	lateTurn_t	lateTurn;
+	const struct worldView_s	*worldView;
 } viewParms_t;
 
 typedef enum {
@@ -613,6 +617,7 @@ typedef enum {
 	SF_IQM,
 	SF_FLARE,
 	SF_ENTITY,
+	SF_WORLD_RUN,
 
 	SF_NUM_SURFACE_TYPES,
 	SF_MAX = 0x7fffffff
@@ -784,7 +789,6 @@ typedef struct msurface_s {
 
 typedef struct mnode_s {
 	int			contents;
-	int			visframe;
 	vec3_t		mins, maxs;
 	struct mnode_s	*parent;
 
@@ -796,6 +800,7 @@ typedef struct mnode_s {
 
 	msurface_t	**firstmarksurface;
 	int			nummarksurfaces;
+	struct boxGroup_s	*markBoxes;
 } mnode_t;
 
 typedef struct {
@@ -861,6 +866,8 @@ typedef struct {
 
 	int			numAdSurfaces;
 	adSurface_t	adSurfaces[MAX_MAP_ADVERTISEMENTS];
+
+	struct worldList_s	*list;
 } world_t;
 
 typedef enum {
@@ -894,7 +901,7 @@ void		R_ModelBounds( qhandle_t handle, vec3_t mins, vec3_t maxs );
 
 void		R_Modellist_f (void);
 
-#define	MAX_DRAWIMAGES			2048
+#define	MAX_DRAWIMAGES			8192
 #define	MAX_SKINS				1024
 
 #define	MAX_DRAWSURFS			0x20000
@@ -1030,6 +1037,7 @@ typedef struct {
 	qboolean doneShadows;
 
 	qboolean screenMapDone;
+	const void *commands;
 	qboolean doneBloom;
 
 	int		smpFrame;
@@ -1045,7 +1053,7 @@ typedef struct {
 	qboolean				registered;
 	qboolean				inited;
 
-	int						visCount;
+	int						worldViews;
 	int						frameCount;
 	int						sceneCount;
 	int						viewCount;
@@ -1113,6 +1121,7 @@ typedef struct {
 
 	frontEndCounters_t		pc;
 	int						frontEndMsec;
+	qboolean				frameStatsWanted;
 
 	model_t					*models[MAX_MOD_KNOWN];
 	int						numModels;
@@ -1196,6 +1205,7 @@ extern cvar_t	*r_dlightSaturation;
 #ifdef USE_VULKAN
 extern cvar_t	*r_device;
 extern cvar_t	*r_lowLatency;
+extern cvar_t	*r_lateTurn;
 extern cvar_t	*r_latencyStats;
 #ifdef USE_VBO
 extern cvar_t	*r_vbo;
@@ -1260,6 +1270,8 @@ extern	cvar_t	*r_picmipExplosions;
 extern	cvar_t	*r_nomip;
 extern	cvar_t	*r_finish;
 extern	cvar_t	*r_textureMode;
+extern	cvar_t	*r_textureSharpness;
+extern	cvar_t	*r_hdIcons;
 extern	cvar_t	*r_offsetFactor;
 extern	cvar_t	*r_offsetUnits;
 
@@ -1462,9 +1474,6 @@ typedef struct shaderCommands_s
 	vec2_t		texCoords[2][SHADER_MAX_VERTEXES] QALIGN(16);
 	vec2_t		texCoords00[SHADER_MAX_VERTEXES] QALIGN(16);
 	color4ub_t	vertexColors[SHADER_MAX_VERTEXES] QALIGN(16);
-#ifdef USE_LEGACY_DLIGHTS
-	int			vertexDlightBits[SHADER_MAX_VERTEXES] QALIGN(16);
-#endif
 	stageVars_t	svars QALIGN(16);
 
 	color4ub_t	constantColor255[SHADER_MAX_VERTEXES] QALIGN(16);
@@ -1485,6 +1494,7 @@ typedef struct shaderCommands_s
 #endif
 	int			numIndexes;
 	int			numVertexes;
+	const md3Surface_t	*mesh;
 
 #ifdef USE_PMLIGHT
 	const dlight_t* light;
@@ -1513,6 +1523,7 @@ extern	shaderCommands_t	tess;
 void RB_BeginSurface( shader_t *shader, int fogNum );
 void RB_EndSurface( void );
 void RB_CheckOverflow( int verts, int indexes );
+void RB_WriteMesh( void );
 #define RB_CHECKOVERFLOW(v,i) RB_CheckOverflow(v,i)
 
 void RB_StageIteratorGeneric( void );
@@ -1564,6 +1575,8 @@ srfGridMesh_t *R_GridInsertColumn( srfGridMesh_t *grid, int column, int row, vec
 srfGridMesh_t *R_GridInsertRow( srfGridMesh_t *grid, int row, int column, vec3_t point, float loderror );
 void R_FreeSurfaceGridMesh( srfGridMesh_t *grid );
 
+void R_BuildMarkBoxes( world_t *world );
+qboolean R_SameName( const char *a, const char *b );
 int R_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projection,
 				   int maxPoints, vec3_t pointBuffer, int maxFragments, markFragment_t *fragmentBuffer );
 
@@ -1677,6 +1690,22 @@ typedef struct {
 
 void RE_DrawTriangles2D( int numVerts, const polyVert_t *verts, qhandle_t hShader );
 
+typedef struct {
+	float		x0, y0;
+	float		x1, y1;
+	float		s0, t0;
+	float		s1, t1;
+	color4ub_t	color;
+} quad2D_t;
+
+typedef struct {
+	int		commandId;
+	shader_t	*shader;
+	int		numQuads;
+} drawQuads2DCommand_t;
+
+void RB_AddQuads2D( const quad2D_t *quads, int count );
+
 typedef struct drawSurfsCommand_s {
 	int		commandId;
 	trRefdef_t	refdef;
@@ -1707,6 +1736,7 @@ typedef enum {
 	RC_SET_COLOR,
 	RC_STRETCH_PIC,
 	RC_DRAW_TRIS_2D,
+	RC_DRAW_QUADS_2D,
 	RC_DRAW_SURFS,
 	RC_DRAW_BUFFER,
 	RC_SWAP_BUFFERS,
@@ -1799,7 +1829,6 @@ void R_ShutdownCommandBuffers( void );
 void R_SyncRenderThread( void );
 void R_WaitRenderThread( void );
 void R_SmpInputWait( void );
-void R_SmpInputMark( void );
 void RB_TakeScreenshot( int x, int y, int width, int height, const char *fileName );
 void RB_TakeScreenshotJPEG( int x, int y, int width, int height, const char *fileName );
 void RB_TakeScreenshotPNG( int x, int y, int width, int height, const char *fileName );
@@ -1812,6 +1841,7 @@ void RE_StretchPic ( float x, float y, float w, float h,
 					  float s1, float t1, float s2, float t2, qhandle_t hShader );
 void RE_BeginFrame( stereoFrame_t stereoFrame );
 void RE_EndFrame( int *frontEndMsec, int *backEndMsec );
+void RE_FrameStats( refFrameStats_t *stats );
 void RE_TakeVideoFrame( int width, int height,
 		byte *captureBuffer, byte *encodeBuffer, qboolean motionJpeg );
 
@@ -1829,13 +1859,17 @@ void RE_VertexLighting( qboolean allowed );
 #endif
 
 #ifdef USE_VBO
-extern void R_BuildWorldVBO( msurface_t *surf, int surfCount );
+extern void VBO_MarkSurfaces( const world_t *world );
+extern void R_BuildWorldVBO( const world_t *world );
 
 extern void VBO_PushData( int itemIndex, shaderCommands_t *input );
 extern void VBO_UnBind( void );
 
 extern void VBO_Cleanup( void );
-extern void VBO_QueueItem( int itemIndex );
+extern void VBO_QueueItem( int itemIndex, int dlightBits );
+struct srfWorldRun_s;
+extern void VBO_QueueRun( const struct srfWorldRun_s *run );
+extern void VBO_DrawOccluders( const struct worldView_s *view );
 extern void VBO_ClearQueue( void );
 extern void VBO_Flush( void );
 #endif

@@ -321,14 +321,14 @@ static qboolean XC_ApplyProfile(const char* text) {
     return qtrue;
 }
 
-static qboolean CL_CrosshairApplyText(const char* text) {
+static qboolean CL_CrosshairApplyText(const char* text, const char* name) {
     int idx[XH_NUM_FIELDS];
     char shown[64];
     int i;
 
     if (text && (XC_ApplyCode(text) || XC_ApplyProfile(text))) {
         CL_CrosshairShown(shown, sizeof(shown));
-        Com_Printf("Crosshair applied: %s\n", shown);
+        Com_Printf("Crosshair applied: %s\n", name ? name : shown);
         xhLastCheck = cls.realtime - 1000;
         return qtrue;
     }
@@ -347,9 +347,86 @@ static qboolean CL_CrosshairApplyText(const char* text) {
         }
     }
     CL_CrosshairShown(shown, sizeof(shown));
-    Com_Printf("Crosshair applied: %s\n", shown);
+    Com_Printf("Crosshair applied: %s\n", name ? name : shown);
     xhLastCheck = cls.realtime - 1000;
     return qtrue;
+}
+
+static int XS_Load(xsEntry_t* list) {
+    char* text = NULL;
+    int count = 0;
+
+    if (FS_ReadFile(XS_FILE, (void**)&text) > 0) {
+        count = XS_Parse(text, list);
+    }
+    if (text) {
+        FS_FreeFile(text);
+    }
+    return count;
+}
+
+static void CL_CrosshairSave_f(void) {
+    xsEntry_t list[XS_MAX];
+    char text[XS_TEXT], name[XS_NAME];
+    int count, i;
+
+    XS_CleanName(Cmd_ArgsFrom(1), name);
+    if (!name[0]) {
+        Com_Printf("usage: crosshair_save <name>\n");
+        return;
+    }
+    count = XS_Load(list);
+    i = XS_Find(list, count, name);
+    if (i < 0) {
+        if (count == XS_MAX) {
+            Com_Printf("You already have %i saved crosshairs\n", XS_MAX);
+            return;
+        }
+        i = count++;
+    }
+    Q_strncpyz(list[i].name, name, sizeof(list[i].name));
+    CL_CrosshairShown(list[i].code, sizeof(list[i].code));
+    FS_WriteFile(XS_FILE, text, XS_Print(list, count, text));
+    Com_Printf("Crosshair saved: %s\n", name);
+}
+
+static void CL_CrosshairLoad_f(void) {
+    xsEntry_t list[XS_MAX];
+    int count = XS_Load(list);
+    int i;
+
+    if (Cmd_Argc() > 1) {
+        i = XS_Find(list, count, Cmd_ArgsFrom(1));
+        if (i < 0) {
+            Com_Printf("There is no saved crosshair called %s\n", Cmd_ArgsFrom(1));
+            return;
+        }
+        CL_CrosshairApplyText(list[i].code, list[i].name);
+        return;
+    }
+    if (!count) {
+        Com_Printf("No saved crosshairs yet, use crosshair_save <name>\n");
+    }
+    for (i = 0; i < count; i++) {
+        Com_Printf("%s\n", list[i].name);
+    }
+}
+
+static void CL_CrosshairNext_f(void) {
+    xsEntry_t list[XS_MAX];
+    char shown[XS_CODE];
+    int count = XS_Load(list);
+    int i;
+
+    if (!count) {
+        Com_Printf("No saved crosshairs yet, use crosshair_save <name>\n");
+        return;
+    }
+    CL_CrosshairShown(shown, sizeof(shown));
+    for (i = 0; i < count && Q_stricmp(list[i].code, shown); i++) {
+    }
+    i = i < count ? (i + 1) % count : 0;
+    CL_CrosshairApplyText(list[i].code, list[i].name);
 }
 
 static void CL_CrosshairCode_f(void) {
@@ -364,11 +441,11 @@ static void CL_CrosshairApply_f(void) {
     char* clip;
 
     if (Cmd_Argc() > 1) {
-        CL_CrosshairApplyText(Cmd_ArgsFrom(1));
+        CL_CrosshairApplyText(Cmd_ArgsFrom(1), NULL);
         return;
     }
     clip = Sys_GetClipboardData();
-    CL_CrosshairApplyText(clip);
+    CL_CrosshairApplyText(clip, NULL);
     if (clip) {
         Z_Free(clip);
     }
@@ -394,7 +471,7 @@ static void CL_CrosshairCopy_f(void) {
         Com_Printf("%s^7 has not shared a crosshair code\n", Info_ValueForKey(cs, "n"));
         return;
     }
-    CL_CrosshairApplyText(code);
+    CL_CrosshairApplyText(code, NULL);
 }
 
 void CL_CrosshairFrame(void) {
@@ -425,10 +502,16 @@ void CL_CrosshairInit(void) {
     Cmd_AddCommand("crosshair_code", CL_CrosshairCode_f);
     Cmd_AddCommand("crosshair_apply", CL_CrosshairApply_f);
     Cmd_AddCommand("crosshair_copy", CL_CrosshairCopy_f);
+    Cmd_AddCommand("crosshair_save", CL_CrosshairSave_f);
+    Cmd_AddCommand("crosshair_load", CL_CrosshairLoad_f);
+    Cmd_AddCommand("crosshair_next", CL_CrosshairNext_f);
 }
 
 void CL_CrosshairShutdown(void) {
     Cmd_RemoveCommand("crosshair_code");
     Cmd_RemoveCommand("crosshair_apply");
     Cmd_RemoveCommand("crosshair_copy");
+    Cmd_RemoveCommand("crosshair_save");
+    Cmd_RemoveCommand("crosshair_load");
+    Cmd_RemoveCommand("crosshair_next");
 }

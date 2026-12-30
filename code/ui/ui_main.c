@@ -1977,6 +1977,7 @@ static qboolean UI_IsWebPage(int ownerDraw) {
         case UI_STATS:
         case UI_MATCHES:
         case UI_LEGAL:
+        case UI_BENCHMARK:
             return qtrue;
         default:
             return qfalse;
@@ -2125,6 +2126,9 @@ static void UI_OwnerDraw(float x, float y, float w, float h, float text_x, float
             break;
         case UI_TRAINING:
             UI_Training_Paint();
+            break;
+        case UI_BENCHMARK:
+            UI_Benchmark_Paint();
             break;
         case UI_STATS:
             UI_Stats_Paint();
@@ -2671,6 +2675,8 @@ static qboolean UI_OwnerDrawHandleKey(int ownerDraw, int flags, float* special, 
             return UI_Browser_HandleKey(key);
         case UI_TRAINING:
             return UI_Training_HandleKey(key);
+        case UI_BENCHMARK:
+            return UI_Benchmark_HandleKey(key);
         case UI_STATS:
             return UI_Stats_HandleKey(key);
         case UI_MATCHES:
@@ -2816,27 +2822,25 @@ void UI_LoadDemos(void) {
     char demoExt[32];
     char demoSuffix[32];
     char* demoname;
-    int i, len;
+    int i, len, count;
     int protocol;
 
     protocol = (int)trap_Cvar_VariableValue("protocol");
 
     Com_sprintf(demoExt, sizeof(demoExt), "dm_%d", protocol);
-    uiInfo.demoCount = trap_FS_GetFileList("demos", demoExt, demolist, ARRAY_LEN(demolist));
+    count = trap_FS_GetFileList("demos", demoExt, demolist, ARRAY_LEN(demolist));
     Com_sprintf(demoSuffix, sizeof(demoSuffix), ".dm_%d", protocol);
-
-    if (uiInfo.demoCount > 256)
-        uiInfo.demoCount = 256;
+    uiInfo.demoCount = 0;
 
     demoname = demolist;
-    for (i = 0; i < uiInfo.demoCount; i++) {
+    for (i = 0; i < count && uiInfo.demoCount < 256; i++) {
         len = strlen(demoname);
         if (len >= (int)strlen(demoSuffix)
             && Q_stricmp(demoname + len - strlen(demoSuffix), demoSuffix) == 0) {
             demoname[len - strlen(demoSuffix)] = '\0';
         }
         Q_strupr(demoname);
-        uiInfo.demoList[i] = String_Alloc(demoname);
+        uiInfo.demoList[uiInfo.demoCount++] = String_Alloc(demoname);
         demoname += len + 1;
     }
 }
@@ -3079,6 +3083,8 @@ static void UI_RunMenuScript(char** args) {
             UI_Browser_Open();
         } else if (Q_stricmp(name, "trainingOpen") == 0) {
             UI_Training_Open();
+        } else if (Q_stricmp(name, "benchmarkOpen") == 0) {
+            UI_Benchmark_Open();
         } else if (Q_stricmp(name, "statsOpen") == 0) {
             UI_Stats_Open();
         } else if (Q_stricmp(name, "matchesOpen") == 0) {
@@ -5159,6 +5165,11 @@ void _UI_SetActiveMenu(uiMenuCommand_t menu) {
                 trap_Key_SetCatcher(KEYCATCH_UI);
                 Menus_CloseAll();
                 Menus_ActivateByName("browser");
+                return;
+            case UIMENU_PASSWORD:
+                trap_Key_SetCatcher(KEYCATCH_UI);
+                trap_Cvar_VariableStringBuffer("cl_currentServerAddress", buf, sizeof(buf));
+                UI_Browser_AskPassword(buf);
                 return;
             case UIMENU_TEAM:
                 trap_Key_SetCatcher(KEYCATCH_UI);

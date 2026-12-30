@@ -21,8 +21,14 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 #include "tr_local.h"
 
+static const glIndex_t *RB_Indexes( void ) {
+	return tess.mesh ? (const glIndex_t *)( (const byte *)tess.mesh + tess.mesh->ofsTriangles ) : tess.indexes;
+}
+
 void R_DrawElements( int numIndexes, const glIndex_t *indexes ) {
 	qglDrawElements( GL_TRIANGLES, numIndexes, GL_INDEX_TYPE, indexes );
+	backEnd.timer.draws++;
+	backEnd.timer.indexes += numIndexes;
 }
 
 shaderCommands_t	tess;
@@ -178,6 +184,7 @@ void RB_BeginSurface( shader_t *shader, int fogNum ) {
 
 	tess.numIndexes = 0;
 	tess.numVertexes = 0;
+	tess.mesh = NULL;
 	tess.shader = state;
 	tess.fogNum = fogNum;
 
@@ -226,7 +233,7 @@ static void DrawMultitextured( const shaderCommands_t *input, int stage ) {
 		GL_TexEnv( pStage->mtEnv );
 	}
 
-	R_DrawElements( input->numIndexes, input->indexes );
+	R_DrawElements( input->numIndexes, RB_Indexes() );
 
 #ifdef USE_VBO
 	if ( r_vbo->integer ) {
@@ -388,7 +395,7 @@ static void RB_FogPass( void ) {
 		GL_State( GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA );
 	}
 
-	R_DrawElements( tess.numIndexes, tess.indexes );
+	R_DrawElements( tess.numIndexes, RB_Indexes() );
 }
 
 static qboolean R_LightningUsesEntityColor(int rgbGen) {
@@ -600,7 +607,7 @@ void R_ComputeTexCoords( const int b, const textureBundle_t *bundle ) {
 		src = tess.texCoords00;
 		break;
 	case TCGEN_TEXTURE:
-		src = tess.texCoords[0];
+		src = tess.mesh ? (vec2_t *)( (byte *)tess.mesh + tess.mesh->ofsSt ) : tess.texCoords[0];
 		break;
 	case TCGEN_LIGHTMAP:
 		src = tess.texCoords[1];
@@ -699,6 +706,13 @@ void R_ComputeTexCoords( const int b, const textureBundle_t *bundle ) {
 	tess.svars.texcoordPtr[ b ] = src;
 }
 
+static unsigned RB_StageState( const shaderStage_t *pStage ) {
+	if ( backEnd.projection2D && !tess.shader->polygonOffset && !( pStage->stateBits & ( GLS_DEPTHMASK_TRUE | GLS_DEPTHFUNC_EQUAL ) ) ) {
+		return pStage->stateBits | GLS_DEPTHTEST_DISABLE;
+	}
+	return pStage->stateBits;
+}
+
 static void RB_IterateStagesGeneric( const shaderCommands_t *input )
 {
 	const shaderStage_t *pStage;
@@ -730,14 +744,14 @@ static void RB_IterateStagesGeneric( const shaderCommands_t *input )
 
 			R_BindAnimatedImage( &pStage->bundle[0] );
 
-			GL_State( pStage->stateBits );
+			GL_State( RB_StageState( pStage ) );
 
-			R_DrawElements( input->numIndexes, input->indexes );
+			R_DrawElements( input->numIndexes, RB_Indexes() );
 			if ( pStage->depthFragment )
 			{
 				GL_State( pStage->stateBits | GLS_DEPTHMASK_TRUE );
 				GL_ProgramEnable();
-				R_DrawElements( input->numIndexes, input->indexes );
+				R_DrawElements( input->numIndexes, RB_Indexes() );
 				GL_ProgramDisable();
 			}
 		}
@@ -854,6 +868,12 @@ void RB_StageIteratorGeneric( void )
 	}
 }
 
+static qboolean RB_DrawsWholeMesh( void ) {
+	return tess.numIndexes == tess.mesh->numTriangles * 3 && !tess.shader->numDeforms && tess.shader != tr.shadowShader &&
+		tess.shader->optimalStageIteratorFunc == RB_StageIteratorGeneric && !r_shownormals->integer &&
+		!tess.dlightPass && !tess.dlightBits && !r_showtris->integer;
+}
+
 void RB_EndSurface( void ) {
 	const shaderCommands_t *input;
 
@@ -874,12 +894,17 @@ void RB_EndSurface( void ) {
 		ri.Error( ERR_DROP, "RB_EndSurface() - SHADER_MAX_VERTEXES hit" );
 	}
 
+	if ( tess.mesh && !RB_DrawsWholeMesh() ) {
+		RB_WriteMesh();
+	}
+
 	if ( tess.shader == tr.shadowShader ) {
 		RB_ShadowTessEnd();
 		return;
 	}
 
 	if ( r_debugSort->integer && r_debugSort->integer < tess.shader->sort && !backEnd.doneSurfaces ) {
+		tess.mesh = NULL;
 #ifdef USE_VBO
 		VBO_UnBind();
 #endif
@@ -917,4 +942,5 @@ void RB_EndSurface( void ) {
 
 	tess.numIndexes = 0;
 	tess.numVertexes = 0;
+	tess.mesh = NULL;
 }

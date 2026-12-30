@@ -433,6 +433,11 @@ static void R_SetupFrustum( viewParms_t *dest, float xmin, float xmax, float yma
 	SetPlaneSignbits( &dest->frustum[4] );
 }
 
+static float R_WidenHalf( float half, float zProj, float degrees )
+{
+	return zProj * tan( MIN( atan( half / zProj ) + DEG2RAD( degrees ), DEG2RAD( 88.0f ) ) );
+}
+
 void R_SetupProjection( viewParms_t *dest, float zProj, qboolean computeFrustum )
 {
 	float	xmin, xmax, ymin, ymax;
@@ -472,7 +477,11 @@ void R_SetupProjection( viewParms_t *dest, float zProj, qboolean computeFrustum 
 	dest->projectionMatrix[11] = -1;
 	dest->projectionMatrix[15] = 0;
 
-	if ( computeFrustum )
+	if ( computeFrustum && dest->lateTurn.guard > 0.0f && stereoSep == 0 ) {
+		xmax = R_WidenHalf( xmax, zProj, dest->lateTurn.guard );
+		ymax = R_WidenHalf( ymax, zProj, dest->lateTurn.guard );
+		R_SetupFrustum( dest, -xmax, xmax, ymax, zProj, stereoSep );
+	} else if ( computeFrustum )
 		R_SetupFrustum( dest, xmin, xmax, ymax, zProj, stereoSep );
 }
 
@@ -777,6 +786,9 @@ static qboolean SurfIsOffscreen( const drawSurf_t *drawSurf, qboolean *isMirror 
 	tess.needsNormal = qtrue;
 #endif
 	rb_surfaceTable[ *drawSurf->surface ]( drawSurf->surface );
+	if ( tess.mesh ) {
+		RB_WriteMesh();
+	}
 
 	for ( i = 0; i < tess.numVertexes; i++ )
 	{
@@ -1352,6 +1364,7 @@ void R_RenderView( const viewParms_t *parms ) {
 	tr.viewParms = *parms;
 	tr.viewParms.frameSceneNum = tr.frameSceneNum;
 	tr.viewParms.frameCount = tr.frameCount;
+	tr.viewParms.worldView = NULL;
 
 	firstDrawSurf = tr.refdef.numDrawSurfs;
 

@@ -862,6 +862,14 @@ qboolean Sys_LowPhysicalMemory(void) {
     return (stat.dwTotalPhys <= MEM_THRESHOLD) ? qtrue : qfalse;
 }
 
+void* Sys_ReserveMemory(size_t size) {
+    return VirtualAlloc(NULL, size, MEM_RESERVE, PAGE_READWRITE);
+}
+
+qboolean Sys_CommitMemory(void* data, size_t size) {
+    return VirtualAlloc(data, size, MEM_COMMIT, PAGE_READWRITE) ? qtrue : qfalse;
+}
+
 qboolean Sys_PathIsDir(const char* path) {
     DWORD attributes = GetFileAttributesA(path);
 

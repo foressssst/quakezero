@@ -116,8 +116,13 @@ typedef struct {
     const char* url;
 } hfMenuItem_t;
 
-static const hfMenuItem_t hfMenus[3][3] = {
-    {{"Match Browser", HM_NAV_BROWSER, NULL}, {"Start Match", HM_NAV_PLAY, NULL}, {"Training Center", HM_NAV_TRAINING, NULL}},
+#define HF_MAX_ITEMS 4
+
+static const hfMenuItem_t hfMenus[3][HF_MAX_ITEMS] = {
+    {{"Match Browser", HM_NAV_BROWSER, NULL},
+     {"Start Match", HM_NAV_PLAY, NULL},
+     {"Training Center", HM_NAV_TRAINING, NULL},
+     {"Benchmark", HM_NAV_BENCHMARK, NULL}},
     {{"Career Stats", HM_NAV_STATS, NULL}, {"Recent Matches", HM_NAV_MATCHES, NULL}, {"Replays", HM_NAV_REPLAYS, NULL}},
     {{"Steam Workshop", -1, "http://steamcommunity.com/app/282440/workshop"},
      {"Steam Community", -1, "http://steamcommunity.com/app/282440"}},
@@ -259,7 +264,7 @@ void UI_Home_PageTop(int active) {
     float top = -smTop / smScale;
     float x;
     int tab = (active == HM_NAV_REPLAYS || active == HM_NAV_STATS || active == HM_NAV_MATCHES) ? 1 : (active == HM_NAV_BROWSER || active == HM_NAV_PLAY ||
-                                             active == HM_NAV_TRAINING) ? 0 : -1;
+                                             active == HM_NAV_TRAINING || active == HM_NAV_BENCHMARK) ? 0 : -1;
     qhandle_t face;
     int i;
 
@@ -355,7 +360,7 @@ static void UI_Home_DrawNavMenu(void) {
     }
     SM_Fill(-1, top, smVW + 2, smBottom - top + 1, hfBlack20, NULL);
     SM_Hit(0, top, smVW, smBottom - top, HM_HIT_SOCIAL, 0, NULL);
-    for (i = 0; i < 3 && hfMenus[hfOpen][i].title; i++) {
+    for (i = 0; i < HF_MAX_ITEMS && hfMenus[hfOpen][i].title; i++) {
         qboolean over = SM_Over(HM_HIT_MENU, i);
 
         SM_Fill(x, y, HF_WIDE_W, HF_MENU_ROW, over ? smGold : smRaised, NULL);
@@ -407,6 +412,10 @@ void UI_Home_Go(int nav) {
         case HM_NAV_TRAINING:
             Menus_CloseAll();
             Menus_ActivateByName("training");
+            break;
+        case HM_NAV_BENCHMARK:
+            Menus_CloseAll();
+            Menus_ActivateByName("benchmark");
             break;
         case HM_NAV_BROWSER:
             Menus_CloseAll();
@@ -635,6 +644,7 @@ static const hmItem_t hmMenus[HM_NUM_MENUS][HM_MAX_ITEMS] = {
         {"Match Browser", HM_NAV_BROWSER, -1, NULL, qfalse},
         {"Start Match", HM_NAV_PLAY, -1, NULL, qfalse},
         {"Training Center", HM_NAV_TRAINING, -1, NULL, qfalse},
+        {"Benchmark", HM_NAV_BENCHMARK, -1, NULL, qfalse},
         {"Back", -1, HM_MENU_MAIN, NULL, qtrue},
     },
     {
@@ -1153,6 +1163,12 @@ static float HR_ClampScroll(float scroll) {
 
 void UI_Home_Paint(void) {
     float top;
+
+    if (trap_Cvar_VariableValue("ui_benchmarkDone")) {
+        trap_Cvar_Set("ui_benchmarkDone", "0");
+        UI_Home_Go(HM_NAV_BENCHMARK);
+        return;
+    }
 
     SM_BeginFrame();
     UI_Home_LoadMenu();

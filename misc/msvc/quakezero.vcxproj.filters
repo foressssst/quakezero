@@ -8,6 +8,7 @@
     <ClCompile Include="..\..\code\client\cl_intro.c" />
     <ClCompile Include="..\..\code\client\cl_streamer.c" />
     <ClCompile Include="..\..\code\client\cl_replay.c" />
+    <ClCompile Include="..\..\code\client\cl_benchmark.c" />
     <ClCompile Include="..\..\code\client\cl_cgame.c" />
     <ClCompile Include="..\..\code\client\cl_cin.c" />
     <ClCompile Include="..\..\code\client\cl_console.c" />
@@ -68,7 +69,7 @@
     <ClCompile Include="..\..\code\sys\sys_main.c" />
     <ClCompile Include="..\..\code\sys\sys_win32.c" />
     <ClCompile Include="..\..\code\sys\sys_win32_video.c" />
-    <ClCompile Include="..\..\code\sys\win_snd.c" />
+    <ClCompile Include="..\..\code\sdl\sdl_snd.c" />
     <ClCompile Include="..\..\code\botlib\be_aas_bspq3.c">
       <Filter>botlib</Filter>
     </ClCompile>
@@ -152,6 +153,9 @@
     </ClCompile>
     <ClCompile Include="..\..\code\botlib\l_struct.c">
       <Filter>botlib</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\code\libdeflate\libdeflate.c">
+      <Filter>libdeflate</Filter>
     </ClCompile>
     <ClCompile Include="..\..\code\zlib\adler32.c">
       <Filter>zlib</Filter>
@@ -296,6 +300,9 @@
   <ItemGroup>
     <Filter Include="botlib">
       <UniqueIdentifier>{6961d5c6-f671-48f2-ae60-25b4274d2f55}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="libdeflate">
+      <UniqueIdentifier>{7b0b5b0e-6f0c-4a55-9d2f-3c5a8f1f6e21}</UniqueIdentifier>
     </Filter>
     <Filter Include="zlib">
       <UniqueIdentifier>{896eb09e-4521-4061-8cba-7dbd49166a36}</UniqueIdentifier>

@@ -658,8 +658,9 @@ void SetPlaneSignbits(cplane_t* out) {
 }
 
 int BoxOnPlaneSide(vec3_t emins, vec3_t emaxs, struct cplane_s* p) {
-    float dist[2];
-    int sides, b, i;
+    const float* n = p->normal;
+    float front, back;
+    int sides;
 
     if (p->type < 3) {
         if (p->dist <= emins[p->type])
@@ -669,20 +670,48 @@ int BoxOnPlaneSide(vec3_t emins, vec3_t emaxs, struct cplane_s* p) {
         return 3;
     }
 
-    dist[0] = dist[1] = 0;
-    if (p->signbits < 8)
-    {
-        for (i = 0; i < 3; i++) {
-            b = (p->signbits >> i) & 1;
-            dist[b] += p->normal[i] * emaxs[i];
-            dist[!b] += p->normal[i] * emins[i];
-        }
+    switch (p->signbits) {
+    case 0:
+        front = n[0] * emaxs[0] + n[1] * emaxs[1] + n[2] * emaxs[2];
+        back = n[0] * emins[0] + n[1] * emins[1] + n[2] * emins[2];
+        break;
+    case 1:
+        front = n[0] * emins[0] + n[1] * emaxs[1] + n[2] * emaxs[2];
+        back = n[0] * emaxs[0] + n[1] * emins[1] + n[2] * emins[2];
+        break;
+    case 2:
+        front = n[0] * emaxs[0] + n[1] * emins[1] + n[2] * emaxs[2];
+        back = n[0] * emins[0] + n[1] * emaxs[1] + n[2] * emins[2];
+        break;
+    case 3:
+        front = n[0] * emins[0] + n[1] * emins[1] + n[2] * emaxs[2];
+        back = n[0] * emaxs[0] + n[1] * emaxs[1] + n[2] * emins[2];
+        break;
+    case 4:
+        front = n[0] * emaxs[0] + n[1] * emaxs[1] + n[2] * emins[2];
+        back = n[0] * emins[0] + n[1] * emins[1] + n[2] * emaxs[2];
+        break;
+    case 5:
+        front = n[0] * emins[0] + n[1] * emaxs[1] + n[2] * emins[2];
+        back = n[0] * emaxs[0] + n[1] * emins[1] + n[2] * emaxs[2];
+        break;
+    case 6:
+        front = n[0] * emaxs[0] + n[1] * emins[1] + n[2] * emins[2];
+        back = n[0] * emins[0] + n[1] * emaxs[1] + n[2] * emaxs[2];
+        break;
+    case 7:
+        front = n[0] * emins[0] + n[1] * emins[1] + n[2] * emins[2];
+        back = n[0] * emaxs[0] + n[1] * emaxs[1] + n[2] * emaxs[2];
+        break;
+    default:
+        front = back = 0.0f;
+        break;
     }
 
     sides = 0;
-    if (dist[0] >= p->dist)
+    if (front >= p->dist)
         sides = 1;
-    if (dist[1] < p->dist)
+    if (back < p->dist)
         sides |= 2;
 
     return sides;

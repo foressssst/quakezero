@@ -199,7 +199,6 @@ static void CG_ParseScores_Tdm(void) {
             sp->client = 0;
         }
         cgs.clientinfo[sp->client].score = sp->score;
-        cgs.clientinfo[sp->client].team = sp->team;
     }
     cg.numScores = n;
     CG_SetScoreboardSelection();
@@ -234,7 +233,6 @@ static int CG_ParseScoreEntries_Ca(int i, int n) {
             sp->client = 0;
         }
         cgs.clientinfo[sp->client].score = sp->score;
-        cgs.clientinfo[sp->client].team = sp->team;
     }
     return n;
 }
@@ -292,7 +290,6 @@ static void CG_ParseScores_Ctf(void) {
             sp->client = 0;
         }
         cgs.clientinfo[sp->client].score = sp->score;
-        cgs.clientinfo[sp->client].team = sp->team;
     }
     cg.numScores = n;
     CG_SetScoreboardSelection();
@@ -337,7 +334,6 @@ static void CG_ParseScores_Ft(void) {
             sp->client = 0;
         }
         cgs.clientinfo[sp->client].score = sp->score;
-        cgs.clientinfo[sp->client].team = sp->team;
     }
     cg.numScores = n;
     CG_SetScoreboardSelection();

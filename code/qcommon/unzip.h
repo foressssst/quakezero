@@ -187,7 +187,19 @@ extern int ZEXPORT unzGoToNextFile OF((unzFile file));
 */
 
 extern int ZEXPORT unzGetCurrentFileInfoPosition(unzFile file, unsigned long* pos);
-extern int ZEXPORT unzGetCurrentFileOffset(unzFile file, unsigned long* offset);
+
+typedef struct {
+    const char* name;
+    unsigned long name_length;
+    unsigned long pos;
+    unsigned long offset;
+    unsigned long crc;
+    unsigned long compressed_size;
+    unsigned long uncompressed_size;
+} unz_directory_entry;
+
+extern unsigned char* ZEXPORT unzReadDirectory(unzFile file);
+extern int ZEXPORT unzGetDirectoryEntry(unzFile file, const unsigned char* directory, unsigned long* at, unz_directory_entry* entry);
 /*
   Get the position of the info of the current file in the zip.
   return UNZ_OK if there is no problem

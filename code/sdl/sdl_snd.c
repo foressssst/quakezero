@@ -34,56 +34,31 @@ cvar_t* s_sdlBits;
 cvar_t* s_sdlSpeed;
 cvar_t* s_sdlChannels;
 cvar_t* s_sdlDevSamps;
-cvar_t* s_sdlMixSamps;
-
-static int dmapos = 0;
-static int dmasize = 0;
 
 static SDL_AudioStream* sdlPlaybackStream;
 
 static SDL_AtomicInt sdlMuted;
 
+static int SNDDMA_FrameSize(void) {
+    return dma.channels * (dma.samplebits / 8);
+}
+
 static void SDLCALL SNDDMA_AudioCallback(void* userdata, SDL_AudioStream* stream, int additional, int total) {
-    int bytes = dma.samplebits / 8;
-    int pos;
+    short mix[4096];
+    const int frameSize = SNDDMA_FrameSize();
 
     (void)userdata;
     (void)total;
 
-    if (additional <= 0 || !snd_inited || !dma.buffer)
-        return;
-
-    pos = dmapos * bytes;
-    if (pos >= dmasize)
-        pos = 0;
-
     while (additional > 0) {
-        int chunk = dmasize - pos;
+        const int frames = SDL_min((additional + frameSize - 1) / frameSize, (int)sizeof(mix) / frameSize);
 
-        if (chunk > additional)
-            chunk = additional;
-
-        if (SDL_GetAtomicInt(&sdlMuted)) {
-            byte silence[1024];
-            int left = chunk;
-
-            memset(silence, (dma.samplebits == 8) ? 0x80 : 0, sizeof(silence));
-            while (left > 0) {
-                const int n = left > (int)sizeof(silence) ? (int)sizeof(silence) : left;
-                SDL_PutAudioStreamData(stream, silence, n);
-                left -= n;
-            }
-        } else {
-            SDL_PutAudioStreamData(stream, dma.buffer + pos, chunk);
+        if (!S_MixSound((byte*)mix, frames) || SDL_GetAtomicInt(&sdlMuted)) {
+            Com_Memset(mix, dma.samplebits == 8 ? 0x80 : 0, frames * frameSize);
         }
-        additional -= chunk;
-        pos += chunk;
-
-        if (pos >= dmasize)
-            pos = 0;
+        SDL_PutAudioStreamData(stream, mix, frames * frameSize);
+        additional -= frames * frameSize;
     }
-
-    dmapos = pos / bytes;
 }
 
 static void SNDDMA_PrintAudiospec(const char* str, const SDL_AudioSpec* spec, int samples) {
@@ -181,7 +156,6 @@ qboolean SNDDMA_Init(void) {
         s_sdlSpeed = Cvar_Get("s_sdlSpeed", "0", CVAR_ARCHIVE);
         s_sdlChannels = Cvar_Get("s_sdlChannels", "2", CVAR_ARCHIVE);
         s_sdlDevSamps = Cvar_Get("s_sdlDevSamps", "0", CVAR_ARCHIVE);
-        s_sdlMixSamps = Cvar_Get("s_sdlMixSamps", "0", CVAR_ARCHIVE);
     }
 
     Com_Printf("SDL_InitSubSystem( SDL_INIT_AUDIO )... ");
@@ -204,7 +178,7 @@ qboolean SNDDMA_Init(void) {
     if (!spec.freq)
         spec.freq = 22050;
     spec.format = ((tmp == 16) ? SDL_AUDIO_S16 : SDL_AUDIO_U8);
-    spec.channels = (int)s_sdlChannels->value;
+    spec.channels = s_sdlChannels->integer == 1 ? 1 : 2;
 
     if (s_sdlDevSamps->value)
         samples = s_sdlDevSamps->value;
@@ -218,6 +192,10 @@ qboolean SNDDMA_Init(void) {
         samples = 2048;
 
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, va("%d", samples));
+
+    dma.samplebits = SDL_AUDIO_BITSIZE(spec.format);
+    dma.channels = spec.channels;
+    dma.speed = spec.freq;
 
     playbackDevice = SND_FindPlaybackDevice();
     Com_Printf("SDL audio output device: %s\n",
@@ -240,23 +218,6 @@ qboolean SNDDMA_Init(void) {
     if (SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(sdlPlaybackStream), &device, &tmp))
         Com_Printf("  Device:   %s, %d Hz, %d channels, %d samples\n", SDL_GetAudioFormatName(device.format), device.freq, device.channels, tmp);
 
-    tmp = s_sdlMixSamps->integer;
-    if (tmp < samples * spec.channels || tmp > 0x100000)
-        tmp = 0x10000 / (SDL_AUDIO_BITSIZE(spec.format) / 8);
-
-    tmp -= tmp % spec.channels;
-
-    dmapos = 0;
-    dma.samplebits = SDL_AUDIO_BITSIZE(spec.format);
-    dma.isfloat = SDL_AUDIO_ISFLOAT(spec.format);
-    dma.channels = spec.channels;
-    dma.samples = tmp;
-    dma.fullsamples = dma.samples / dma.channels;
-    dma.submission_chunk = 1;
-    dma.speed = spec.freq;
-    dmasize = (dma.samples * (dma.samplebits / 8));
-    dma.buffer = calloc(1, dmasize);
-
     Com_Printf("Starting SDL audio callback...\n");
     SDL_ResumeAudioStreamDevice(sdlPlaybackStream);
 
@@ -269,10 +230,6 @@ void SNDDMA_Mute(qboolean mute) {
     SDL_SetAtomicInt(&sdlMuted, mute ? 1 : 0);
 }
 
-int SNDDMA_GetDMAPos(void) {
-    return dmapos;
-}
-
 void SNDDMA_Shutdown(void) {
     if (sdlPlaybackStream) {
         Com_Printf("Closing SDL audio playback device...\n");
@@ -282,19 +239,23 @@ void SNDDMA_Shutdown(void) {
     }
 
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
-    free(dma.buffer);
-    dma.buffer = NULL;
-    dmapos = dmasize = 0;
     snd_inited = qfalse;
     Com_Printf("SDL audio shut down.\n");
 }
 
-void SNDDMA_Submit(void) {
+void SNDDMA_Lock(void) {
+    if (sdlPlaybackStream)
+        SDL_LockAudioStream(sdlPlaybackStream);
+}
+
+void SNDDMA_Unlock(void) {
     if (sdlPlaybackStream)
         SDL_UnlockAudioStream(sdlPlaybackStream);
 }
 
-void SNDDMA_BeginPainting(void) {
-    if (sdlPlaybackStream)
-        SDL_LockAudioStream(sdlPlaybackStream);
+void SNDDMA_PlayRecorded(const byte* data, int bytes) {
+    const int limit = dma.speed / 5 * SNDDMA_FrameSize();
+
+    if (sdlPlaybackStream && !SDL_GetAtomicInt(&sdlMuted) && SDL_GetAudioStreamQueued(sdlPlaybackStream) < limit)
+        SDL_PutAudioStreamData(sdlPlaybackStream, data, bytes);
 }

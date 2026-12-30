@@ -176,13 +176,14 @@ int CM_BoxBrushes(const vec3_t mins, const vec3_t maxs, cbrush_t** list, int lis
 
 int CM_PointContents(const vec3_t p, clipHandle_t model) {
     int leafnum;
-    int i, k;
-    int brushnum;
+    int i, k, first;
+    unsigned mask;
     cLeaf_t* leaf;
     cbrush_t* b;
     int contents;
     float d;
     cmodel_t* clipm;
+    boxQuery_t box;
 
     if (!cm.numNodes) {
         return 0;
@@ -196,24 +197,30 @@ int CM_PointContents(const vec3_t p, clipHandle_t model) {
         leaf = &cm.leafs[leafnum];
     }
 
+    BoxGroup_Query(&box, p, p);
     contents = 0;
-    for (k = 0; k < leaf->numLeafBrushes; k++) {
-        brushnum = cm.leafbrushes[leaf->firstLeafBrush + k];
-        b = &cm.brushes[brushnum];
-
-        if (!CM_BoundsIntersectPoint(b->bounds[0], b->bounds[1], p)) {
-            continue;
-        }
-
-        for (i = 0; i < b->numsides; i++) {
-            d = DotProduct(p, b->sides[i].plane->normal);
-            if (d > b->sides[i].plane->dist) {
-                break;
+    for (first = 0; first < leaf->numLeafBrushes; first += BOX_GROUP_SIZE) {
+        mask = CM_LeafBoxesInReach(leaf->brushBoxes, first, leaf->numLeafBrushes, &box);
+        for (k = first; mask; k++, mask >>= 1) {
+            if (!(mask & 1)) {
+                continue;
             }
-        }
+            b = &cm.brushes[cm.leafbrushes[leaf->firstLeafBrush + k]];
 
-        if (i == b->numsides) {
-            contents |= b->contents;
+            if (!CM_BoundsIntersectPoint(b->bounds[0], b->bounds[1], p)) {
+                continue;
+            }
+
+            for (i = 0; i < b->numsides; i++) {
+                d = DotProduct(p, b->sides[i].plane->normal);
+                if (d > b->sides[i].plane->dist) {
+                    break;
+                }
+            }
+
+            if (i == b->numsides) {
+                contents |= b->contents;
+            }
         }
     }
 

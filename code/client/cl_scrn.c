@@ -30,6 +30,7 @@ cvar_t* cl_graphheight;
 cvar_t* cl_graphscale;
 cvar_t* cl_graphshift;
 static cvar_t* scr_browserActive;
+static cvar_t* scr_anaglyphMode;
 static int scr_noConsoleFrames;
 
 void SCR_DrawNamedPic(float x, float y, float width, float height, const char* picname) {
@@ -347,6 +348,7 @@ void SCR_Init(void) {
     cl_graphscale = Cvar_Get("graphscale", "1", CVAR_CHEAT);
     cl_graphshift = Cvar_Get("graphshift", "0", CVAR_CHEAT);
     scr_browserActive = Cvar_Get("web_browserActive", "0", CVAR_ROM);
+    scr_anaglyphMode = Cvar_Get("r_anaglyphMode", "0", CVAR_ARCHIVE);
     Cmd_AddCommand("screenshotnc", SCR_ScreenshotNoConsole_f);
     Cmd_AddCommand("screenshotncJPEG", SCR_ScreenshotNoConsole_f);
     Cmd_AddCommand("screenshotncPNG", SCR_ScreenshotNoConsole_f);
@@ -452,8 +454,7 @@ void SCR_UpdateScreen(void) {
     SCR_UpdateBrowserActive();
 
     if (uivm || com_dedicated->integer) {
-        int in_anaglyphMode = Cvar_VariableIntegerValue("r_anaglyphMode");
-        if (cls.glconfig.stereoEnabled || in_anaglyphMode) {
+        if (cls.glconfig.stereoEnabled || scr_anaglyphMode->integer) {
             SCR_DrawScreenField(STEREO_LEFT);
             SCR_DrawScreenField(STEREO_RIGHT);
         } else {

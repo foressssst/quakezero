@@ -258,6 +258,18 @@ typedef struct __GLsync *GLsync;
 	GLE( GLenum, glClientWaitSync, GLsync sync, GLbitfield flags, unsigned long long timeout ) \
 	GLE( void, glDeleteSync, GLsync sync )
 
+#define GL_QUERY_RESULT						0x8866
+#define GL_QUERY_RESULT_AVAILABLE			0x8867
+#define GL_TIMESTAMP						0x8E28
+
+#define QGL_ARB_TIMER_PROCS \
+	GLE( void, glGenQueries, GLsizei n, GLuint *ids ) \
+	GLE( void, glDeleteQueries, GLsizei n, const GLuint *ids ) \
+	GLE( void, glGetQueryObjectiv, GLuint id, GLenum pname, GLint *params ) \
+	GLE( void, glQueryCounter, GLuint id, GLenum target ) \
+	GLE( void, glGetQueryObjectui64v, GLuint id, GLenum pname, uint64_t *params ) \
+	GLE( void, glGetInteger64v, GLenum pname, int64_t *data )
+
 #define QGL_GLSL_PROCS \
 	GLE( GLuint, glCreateShader, GLenum type ) \
 	GLE( void, glShaderSource, GLuint shader, GLsizei count, const GLchar * const *string, const GLint *length ) \

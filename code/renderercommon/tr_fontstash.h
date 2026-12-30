@@ -55,6 +55,12 @@ enum FONSerrorCode {
 #define FONS_TEXT_LITERAL 0x40000000
 #define FONS_TEXT_NORECOLOR 0x20000000
 
+typedef struct FONSrunQuad {
+    float x0, y0, s0, t0;
+    float x1, y1, s1, t1;
+    unsigned int tint;
+} FONSrunQuad;
+
 typedef struct FONSparams {
     int width, height;
     unsigned char flags;
@@ -65,6 +71,7 @@ typedef struct FONSparams {
     void (*renderDraw)(void *uptr, const float *verts, const float *tcoords, const unsigned int *colors, int nverts);
     void (*renderDelete)(void *uptr);
     void (*renderEmoji)(void *uptr, float x0, float y0, float x1, float y1, unsigned int color, int emoji);
+    void (*renderRun)(void *uptr, const struct FONSrunQuad *quads, int count, float x, float y, unsigned int color);
 } FONSparams;
 
 typedef struct FONSquad {

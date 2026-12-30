@@ -436,6 +436,7 @@ cscript.exe glsl_stringify.vbs ..\..\code\renderergl2\glsl\qlcombine_fp.glsl ..\
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <CompileAs>CompileAsC</CompileAs>
       <FloatingPointModel>Fast</FloatingPointModel>
+      <AdditionalOptions>/volatile:ms %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <AdditionalDependencies>user32.lib;advapi32.lib;winmm.lib;wsock32.lib;ws2_32.lib;SDL3.lib;OpenGL32.lib;psapi.lib;libjpeg-turbo.lib;%(AdditionalDependencies)</AdditionalDependencies>

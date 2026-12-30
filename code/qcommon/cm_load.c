@@ -20,6 +20,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "cm_local.h"
+#include "cm_patch.h"
 
 #ifdef BSPC
 
@@ -470,6 +471,83 @@ void CMod_LoadPatches(lump_t* surfs, lump_t* verts) {
     }
 }
 
+static void CM_BuildBoxesForLeaf(cLeaf_t* leaf) {
+    boxGroup_t* boxes;
+    cPatch_t* patch;
+    cbrush_t* brush;
+    int i, numGroups;
+
+    if (leaf->numLeafBrushes) {
+        numGroups = PAD(leaf->numLeafBrushes, BOX_GROUP_SIZE) / BOX_GROUP_SIZE;
+        boxes = Hunk_Alloc(numGroups * sizeof(*boxes), h_high);
+        for (i = 0; i < numGroups * BOX_GROUP_SIZE; i++) {
+            if (i < leaf->numLeafBrushes) {
+                brush = &cm.brushes[cm.leafbrushes[leaf->firstLeafBrush + i]];
+                BoxGroup_Set(boxes, i, brush->bounds[0], brush->bounds[1]);
+            } else {
+                BoxGroup_SetEmpty(boxes, i);
+            }
+        }
+        leaf->brushBoxes = boxes;
+    }
+
+    for (i = 0; i < leaf->numLeafSurfaces; i++) {
+        if (cm.surfaces[cm.leafsurfaces[leaf->firstLeafSurface + i]]) {
+            leaf->numPatches++;
+        }
+    }
+    if (leaf->numPatches) {
+        numGroups = PAD(leaf->numPatches, BOX_GROUP_SIZE) / BOX_GROUP_SIZE;
+        boxes = Hunk_Alloc(numGroups * sizeof(*boxes), h_high);
+        leaf->patches = Hunk_Alloc(leaf->numPatches * sizeof(*leaf->patches), h_high);
+        leaf->numPatches = 0;
+        for (i = 0; i < leaf->numLeafSurfaces; i++) {
+            patch = cm.surfaces[cm.leafsurfaces[leaf->firstLeafSurface + i]];
+            if (patch) {
+                BoxGroup_Set(boxes, leaf->numPatches, patch->pc->bounds[0], patch->pc->bounds[1]);
+                leaf->patches[leaf->numPatches++] = patch;
+            }
+        }
+        for (i = leaf->numPatches; i < numGroups * BOX_GROUP_SIZE; i++) {
+            BoxGroup_SetEmpty(boxes, i);
+        }
+        leaf->patchBoxes = boxes;
+    }
+}
+
+static void CM_MeasureReach(cmodel_t* model) {
+    const cLeaf_t* leaf = &model->leaf;
+    int i;
+
+    ClearBounds(model->reach[0], model->reach[1]);
+    for (i = 0; i < leaf->numLeafBrushes; i++) {
+        const cbrush_t* brush = &cm.brushes[cm.leafbrushes[leaf->firstLeafBrush + i]];
+
+        AddPointToBounds(brush->bounds[0], model->reach[0], model->reach[1]);
+        AddPointToBounds(brush->bounds[1], model->reach[0], model->reach[1]);
+    }
+    for (i = 0; i < leaf->numLeafSurfaces; i++) {
+        const cPatch_t* patch = cm.surfaces[cm.leafsurfaces[leaf->firstLeafSurface + i]];
+
+        if (patch) {
+            AddPointToBounds(patch->pc->bounds[0], model->reach[0], model->reach[1]);
+            AddPointToBounds(patch->pc->bounds[1], model->reach[0], model->reach[1]);
+        }
+    }
+}
+
+static void CM_BuildLeafBoxes(void) {
+    int i;
+
+    for (i = 0; i < cm.numLeafs; i++) {
+        CM_BuildBoxesForLeaf(&cm.leafs[i]);
+    }
+    for (i = 1; i < cm.numSubModels; i++) {
+        CM_BuildBoxesForLeaf(&cm.cmodels[i].leaf);
+        CM_MeasureReach(&cm.cmodels[i]);
+    }
+}
+
 static void CM_ValidateIndexes(void) {
     int i, j;
 
@@ -616,6 +694,8 @@ void CM_LoadMap(const char* name, qboolean clientload, int* checksum) {
 
     CM_ValidateIndexes();
 
+    CM_BuildLeafBoxes();
+
     CM_InitBoxHull();
 
     CM_FloodAreaConnections();
@@ -755,4 +835,11 @@ void CM_ModelBounds(clipHandle_t model, vec3_t mins, vec3_t maxs) {
     cmod = CM_ClipHandleToModel(model);
     VectorCopy(cmod->mins, mins);
     VectorCopy(cmod->maxs, maxs);
+}
+
+void CM_ModelReach(clipHandle_t model, vec3_t mins, vec3_t maxs) {
+    const cmodel_t* cmod = CM_ClipHandleToModel(model);
+
+    VectorCopy(cmod->reach[0], mins);
+    VectorCopy(cmod->reach[1], maxs);
 }

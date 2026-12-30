@@ -251,6 +251,11 @@ void R_AddMD3Surfaces(trRefEntity_t* ent) {
 
     model = tr.currentModel->mdv[lod];
 
+    if (ent->e.frame >= model->numFrames || ent->e.oldframe >= model->numFrames) {
+        ent->e.frame = 0;
+        ent->e.oldframe = 0;
+    }
+
     cull = R_CullModel(model, ent);
     if (cull == CULL_OUT) {
         return;

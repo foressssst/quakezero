@@ -513,6 +513,19 @@ static qboolean RB_SpritesMerge( const shader_t *shader, int entityNum, int oldE
 	return a->reType == RT_SPRITE && b->reType == RT_SPRITE && a->shaderTime == b->shaderTime && a->renderfx == b->renderfx;
 }
 
+static qboolean RB_StaysOnScreen( int entityNum ) {
+	return entityNum >= 0 && entityNum != REFENTITYNUM_WORLD && ( backEnd.refdef.entities[entityNum].e.renderfx & RF_STAYS_ON_SCREEN );
+}
+
+static qboolean RB_DrawnInWorld( int entityNum ) {
+	return entityNum == REFENTITYNUM_WORLD || backEnd.refdef.entities[entityNum].e.reType != RT_MODEL;
+}
+
+static qboolean RB_SharesMatrix( int entityNum, int oldEntityNum ) {
+	return oldEntityNum != -1 && RB_DrawnInWorld( entityNum ) && RB_DrawnInWorld( oldEntityNum ) &&
+		RB_StaysOnScreen( entityNum ) == RB_StaysOnScreen( oldEntityNum );
+}
+
 static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	shader_t		*shader, *oldShader;
 	int				fogNum;
@@ -560,7 +573,8 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 		}
 #endif
 		if ( ( (oldSort ^ drawSurf->sort ) & ~QSORT_REFENTITYNUM_MASK ) ||
-			!( shader->entityMergable || RB_SpritesMerge( shader, entityNum, oldEntityNum ) ) ) {
+			!( shader->entityMergable || RB_SpritesMerge( shader, entityNum, oldEntityNum ) ) ||
+			RB_StaysOnScreen( entityNum ) != RB_StaysOnScreen( oldEntityNum ) ) {
 				RB_EndSurface();
 #ifdef USE_PMLIGHT
 			#define INSERT_POINT SS_FOG
@@ -587,13 +601,17 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 		oldSort = drawSurf->sort;
 
 		if ( entityNum != oldEntityNum ) {
+			const qboolean sameMatrix = RB_SharesMatrix( entityNum, oldEntityNum );
+
 			depthRange = isCrosshair = qfalse;
 
 			if ( entityNum != REFENTITYNUM_WORLD ) {
 				backEnd.currentEntity = &backEnd.refdef.entities[entityNum];
 				backEnd.refdef.floatTime = originalTime - (double)backEnd.currentEntity->e.shaderTime;
 
-				R_RotateForEntity( backEnd.currentEntity, &backEnd.viewParms, &backEnd.or );
+				if ( !sameMatrix ) {
+					R_RotateForEntity( backEnd.currentEntity, &backEnd.viewParms, &backEnd.or );
+				}
 #ifdef USE_LEGACY_DLIGHTS
 #ifdef USE_PMLIGHT
 				if ( !r_dlightMode->integer )
@@ -623,9 +641,12 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 			tess.shaderTime = backEnd.refdef.floatTime - tess.shader->timeOffset;
 
 #ifdef USE_VULKAN
-			Com_Memcpy( vk_world.modelview_transform, backEnd.or.modelMatrix, 64 );
 			tess.depthRange = depthRange ? DEPTH_RANGE_WEAPON : DEPTH_RANGE_NORMAL;
-			vk_update_mvp( NULL );
+			if ( !sameMatrix ) {
+				Com_Memcpy( vk_world.modelview_transform, backEnd.or.modelMatrix, 64 );
+				vk_update_mvp( NULL );
+			}
+			vk_turn_with_view( ( backEnd.currentEntity->e.renderfx & RF_STAYS_ON_SCREEN ) == 0 );
 #else
 			qglLoadMatrixf( backEnd.or.modelMatrix );
 #endif
@@ -692,6 +713,7 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 #ifdef USE_VULKAN
 	Com_Memcpy( vk_world.modelview_transform, backEnd.viewParms.world.modelMatrix, 64 );
 	tess.depthRange = DEPTH_RANGE_NORMAL;
+	vk_turn_with_view( qtrue );
 #else
 	qglLoadMatrixf( backEnd.viewParms.world.modelMatrix );
 	if ( depthRange ) {
@@ -792,6 +814,7 @@ static void RB_RenderLitSurfList( dlight_t* dl ) {
 			tess.depthRange = depthRange ? DEPTH_RANGE_WEAPON : DEPTH_RANGE_NORMAL;
 			Com_Memcpy( vk_world.modelview_transform, backEnd.or.modelMatrix, 64 );
 			vk_update_mvp( NULL );
+			vk_turn_with_view( ( backEnd.currentEntity->e.renderfx & RF_STAYS_ON_SCREEN ) == 0 );
 #else
 			qglLoadMatrixf( backEnd.or.modelMatrix );
 
@@ -856,6 +879,7 @@ static void RB_RenderLitSurfList( dlight_t* dl ) {
 #ifdef USE_VULKAN
 	Com_Memcpy( vk_world.modelview_transform, backEnd.viewParms.world.modelMatrix, 64 );
 	tess.depthRange = DEPTH_RANGE_NORMAL;
+	vk_turn_with_view( qtrue );
 #else
 	qglLoadMatrixf( backEnd.viewParms.world.modelMatrix );
 	if ( depthRange ) {
@@ -974,6 +998,35 @@ static const void *RB_SetColor( const void *data ) {
 	backEnd.color2D.rgba[3] = cmd->color[3] * 255;
 
 	return (const void *)(cmd + 1);
+}
+
+static const void *RB_DrawQuads2D( const void *data ) {
+	const drawQuads2DCommand_t *cmd = (const drawQuads2DCommand_t *)data;
+	const quad2D_t *quads = (const quad2D_t *)( cmd + 1 );
+
+	if ( cmd->shader != tess.shader ) {
+		RB_EndSurface();
+		backEnd.currentEntity = &backEnd.entity2D;
+		RB_SetGL2D();
+		RB_BeginSurface( cmd->shader, 0 );
+	}
+
+#ifdef USE_VBO
+	VBO_UnBind();
+#endif
+
+	RB_SetGL2D();
+
+#ifdef USE_VULKAN
+	if ( r_bloom->integer && !r_bloomActive->integer ) {
+		vk_bloom();
+	}
+#endif
+
+	RB_AddQuads2D( quads, cmd->numQuads );
+	backEnd.color2D.u32 = ~0U;
+
+	return (const void *)( quads + cmd->numQuads );
 }
 
 static const void *RB_DrawTriangles2D( const void *data ) {
@@ -1213,6 +1266,17 @@ static const void *RB_DrawSurfs( const void *data ) {
 
 	RB_BeginDrawingView();
 
+#ifdef USE_VULKAN
+	vk_late_turn_view();
+#endif
+
+#ifdef USE_VBO
+	if ( backEnd.viewParms.worldView ) {
+		Com_Memcpy( vk_world.modelview_transform, backEnd.viewParms.world.modelMatrix, 64 );
+		VBO_DrawOccluders( backEnd.viewParms.worldView );
+	}
+#endif
+
 	RB_RenderDrawSurfList( cmd->drawSurfs, cmd->numDrawSurfs );
 
 #ifdef USE_VBO
@@ -1223,9 +1287,17 @@ static const void *RB_DrawSurfs( const void *data ) {
 		RB_DrawSun( 0.1f, tr.sunShader );
 	}
 
+#ifdef USE_VULKAN
+	vk_turn_with_view( qfalse );
+#endif
+
 	RB_ShadowFinish();
 
 	RB_RenderFlares();
+
+#ifdef USE_VULKAN
+	vk_turn_with_view( qtrue );
+#endif
 
 #ifdef USE_PMLIGHT
 	if ( backEnd.refdef.numLitSurfs ) {
@@ -1237,6 +1309,7 @@ static const void *RB_DrawSurfs( const void *data ) {
 	RB_DebugGraphics();
 
 #ifdef USE_VULKAN
+	vk_turn_with_view( qfalse );
 	if ( cmd->refdef.switchRenderPass ) {
 		vk_end_render_pass();
 		vk_begin_main_render_pass();
@@ -1493,8 +1566,6 @@ static const void *RB_SwapBuffers( const void *data ) {
 
 	cmd = (const swapBuffersCommand_t *)data;
 
-	tr.needScreenMap = 0;
-
 #ifdef USE_VULKAN
 	vk_end_frame();
 
@@ -1573,6 +1644,7 @@ void RB_ExecuteRenderCommands( const backEndData_t *frame ) {
 	backEnd.frameCount = frame->frameCount;
 	backEnd.frameSceneNum = frame->frameSceneNum;
 	backEnd.frameHasWorld = frame->frameHasWorld;
+	backEnd.commands = frame->commands.cmds;
 
 	glState.finishCalled = qfalse;
 	backEnd.doneBloom = qfalse;
@@ -1594,6 +1666,9 @@ void RB_ExecuteRenderCommands( const backEndData_t *frame ) {
 			break;
 		case RC_DRAW_TRIS_2D:
 			data = RB_DrawTriangles2D( data );
+			break;
+		case RC_DRAW_QUADS_2D:
+			data = RB_DrawQuads2D( data );
 			break;
 		case RC_DRAW_SURFS:
 			data = RB_DrawSurfs( data );

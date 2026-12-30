@@ -280,6 +280,7 @@
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <CompileAs>CompileAsC</CompileAs>
       <FloatingPointModel>Fast</FloatingPointModel>
+      <AdditionalOptions>/volatile:ms %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <AdditionalDependencies>user32.lib;advapi32.lib;winmm.lib;wsock32.lib;ws2_32.lib;SDL3.lib;OpenGL32.lib;psapi.lib;libjpeg-turbo.lib;%(AdditionalDependencies)</AdditionalDependencies>
@@ -409,6 +410,7 @@
     <ClCompile Include="..\..\code\renderercommon\tr_image_png.c" />
     <ClCompile Include="..\..\code\renderercommon\tr_image_tga.c" />
     <ClCompile Include="..\..\code\renderercommon\tr_noise.c" />
+    <ClCompile Include="..\..\code\renderercommon\tr_dxgi.c" />
     <ClCompile Include="..\..\code\sdl\sdl_gamma.c" />
     <ClCompile Include="..\..\code\sdl\sdl_glimp.c" />
     <ClCompile Include="..\..\code\zlib\adler32.c" />

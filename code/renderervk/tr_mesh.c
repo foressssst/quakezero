@@ -284,6 +284,11 @@ void R_AddMD3Surfaces( trRefEntity_t *ent ) {
 
 	header = tr.currentModel->md3[lod];
 
+	if ( ent->e.frame >= header->numFrames || ent->e.oldframe >= header->numFrames ) {
+		ent->e.frame = 0;
+		ent->e.oldframe = 0;
+	}
+
 	cull = R_CullModel( header, ent, bounds );
 	if ( cull == CULL_OUT ) {
 		return;
@@ -320,7 +325,7 @@ void R_AddMD3Surfaces( trRefEntity_t *ent ) {
 
 			shader = tr.defaultShader;
 			for ( j = 0 ; j < skin->numSurfaces ; j++ ) {
-				if ( !strcmp( skin->surfaces[j].name, surface->name ) ) {
+				if ( R_SameName( skin->surfaces[j].name, surface->name ) ) {
 					shader = skin->surfaces[j].shader;
 					break;
 				}

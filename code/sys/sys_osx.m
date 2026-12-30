@@ -105,6 +105,17 @@ void Sys_DisableStateRestoration( void )
 	}];
 }
 
+qboolean Sys_SleepInRunLoop( int64_t usec )
+{
+	if( ![NSThread isMainThread] )
+		return qfalse;
+
+	@autoreleasepool
+	{
+		return CFRunLoopRunInMode( kCFRunLoopDefaultMode, usec / 1000000.0, NO ) != kCFRunLoopRunFinished ? qtrue : qfalse;
+	}
+}
+
 char *Sys_DefaultAppPath( void )
 {
 	static char resourcePath[MAX_OSPATH];

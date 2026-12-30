@@ -20,6 +20,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "tr_local.h"
+#include "../renderercommon/tr_smp.h"
 
 #include <setjmp.h>
 
@@ -139,13 +140,44 @@ static void R_SmpRaise( void ) {
 	smpError( level, "%s", smpErrorText );
 }
 
+static volatile int rbWorkUs;
+static refFrameStats_t frameStats;
+
+static void R_LatchFrameStats( int frontWaitUs ) {
+	const frameTimer_t *timer = &backEnd.timer;
+
+	frameStats.gpuUs = timer->gpuUs;
+	frameStats.latencyUs = timer->latencyUs;
+	frameStats.turnUs = timer->turnUs;
+	frameStats.gpuWaitUs = timer->waitUs;
+	frameStats.presentUs = timer->presentUs;
+	frameStats.backUs = rbWorkUs;
+	frameStats.frontWaitUs = frontWaitUs;
+	frameStats.draws = timer->draws;
+	frameStats.triangles = timer->indexes / 3;
+}
+
+void RE_FrameStats( refFrameStats_t *stats ) {
+	if ( !stats ) {
+		tr.frameStatsWanted = qfalse;
+		return;
+	}
+	tr.frameStatsWanted = qtrue;
+	*stats = frameStats;
+}
+
 static void RB_RenderThread( void ) {
 	const backEndData_t *data;
+	int64_t start, end;
 
 	setjmp( smpAbort );
 
 	while ( ( data = GLimp_RendererSleep() ) != NULL ) {
+		start = ri.Microseconds();
 		RB_ExecuteRenderCommands( data );
+		end = ri.Microseconds();
+		rbWorkUs = (int)( end - start );
+		R_SmpFrameDone( start, end, backEnd.timer.waitUs + backEnd.timer.presentUs );
 	}
 }
 
@@ -214,6 +246,7 @@ void R_WaitRenderThread( void ) {
 static void R_IssueRenderCommands( void ) {
 	renderCommandList_t	*cmdList;
 	qboolean screenshot;
+	int64_t start;
 
 	cmdList = &backEndData->commands;
 
@@ -225,8 +258,10 @@ static void R_IssueRenderCommands( void ) {
 	backEndData->frameCount = tr.frameCount;
 	backEndData->frameSceneNum = tr.frameSceneNum;
 	backEndData->frameHasWorld = tr.frameHasWorld;
+	backEndData->inputTime = tr.inputTime;
 
 	if ( glConfig.smpActive ) {
+		start = ri.Microseconds();
 		if ( GLimp_FrontEndSleep() ) {
 			if ( r_showSmp->integer ) {
 				ri.Printf( PRINT_ALL, "R" );
@@ -236,6 +271,8 @@ static void R_IssueRenderCommands( void ) {
 		}
 
 		R_SmpFlush();
+		R_SmpAdjustDelay( start );
+		R_LatchFrameStats( (int)( ri.Microseconds() - start ) );
 		R_SmpRaise();
 
 		smpBackEndMsec = backEnd.pc.msec;
@@ -254,12 +291,16 @@ static void R_IssueRenderCommands( void ) {
 	if ( !r_skipBackEnd->integer ) {
 		if ( glConfig.smpActive ) {
 			GLimp_UpdateFullscreen();
+			smpWakeTime = ri.Microseconds();
 			GLimp_WakeRenderer( backEndData );
 			if ( screenshot ) {
 				R_WaitRenderThread();
 			}
 		} else {
+			start = ri.Microseconds();
 			RB_ExecuteRenderCommands( backEndData );
+			rbWorkUs = (int)( ri.Microseconds() - start );
+			R_LatchFrameStats( 0 );
 		}
 	}
 }
@@ -548,6 +589,7 @@ void RE_EndFrame( int *frontEndMsec, int *backEndMsec ) {
 	cmd->commandId = RC_SWAP_BUFFERS;
 
 	R_IssueRenderCommands();
+	r_anaglyphMode->modified = qfalse;
 
 	if ( !glConfig.smpActive ) {
 		R_PerformanceCounters();
@@ -578,7 +620,7 @@ void RE_EndFrame( int *frontEndMsec, int *backEndMsec ) {
 			QGL_InitFBO();
 #endif
 
-		if ( r_textureMode->modified )
+		if ( r_textureMode->modified || r_textureSharpness->modified )
 			GL_TextureMode( r_textureMode->string );
 
 		if ( r_gamma->modified )

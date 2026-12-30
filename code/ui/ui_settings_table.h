@@ -29,6 +29,8 @@ static const stOption_t stOpts_cg_drawcrosshairnames[] = {{"None", "0"}, {"All",
 static const stOption_t stOpts_cg_crosshairhitstyle[] = {{"None", "0"}, {"Damage Color", "1"}, {"Color Flash", "2"}, {"Pulse", "6"}, {"Damage Pulse", "7"}, {"Color Pulse", "8"}};
 static const stOption_t stOpts_cg_crosshairhittime[] = {{"Short", "100"}, {"Normal", "200.0"}, {"Long", "500"}};
 static const stOption_t stOpts_cg_poweruppois[] = {{"Off", "0"}, {"Through Walls", "1"}, {"Always On", "2"}};
+static const stOption_t stOpts_cg_drawscoregap[] = {{"Off", "0"}, {"Next to Score", "1"}, {"Next to FPS", "2"}};
+static const stOption_t stOpts_cg_freezetotals[] = {{"Off", "0"}, {"Score and Thaws", "1"}, {"Damage and Thaws", "2"}};
 static const stOption_t stOpts_cg_obituaryhighlight[] = {{"Off", "0"}, {"Red", "1"}, {"Green Kills", "2"}};
 static const stOption_t stOpts_cg_forceteamskin[] = {{"None", ""}, {"Red", "red"}, {"Blue", "blue"}, {"Bright", "bright"}, {"Sport", "sport"}, {"Sport (Red)", "sport_red"}, {"Sport (Blue)", "sport_blue"}, {"Fullbright", "fb"}};
 static const stOption_t stOpts_playerOutline[] = {{"Off", "0"}, {"Thin", "1"}, {"Medium", "2"}, {"Thick", "3"}};
@@ -177,10 +179,12 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_GAME, "Screen Bob on Landing", "cg_fallKick", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Toggles view bobbing when landing from a fall.", 0},
     {ST_TAB_GAME, "Smooth Steps", "cg_smoothStep", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Eases the camera when going up steps. Turn it off to keep the crosshair aligned with your real eye height.", 0},
     {ST_TAB_GAME, "Smooth Ducking", "cg_smoothDucking", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Eases the camera when crouching and standing up. Turn it off to keep the crosshair aligned with your real eye height.", 0},
+    {ST_TAB_GAME, "Smooth Players", "cg_smoothPlayers", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Smooth out small jumps in other players' movement between server updates. Their on-screen position differs from their actual position by less than 1 unit on average and up to 4 units.", 0},
     {ST_TAB_GAME, "Switch on Pickup", "cg_autoswitch", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Switch weapons automatically when you pickup a weapon.", 0},
     {ST_TAB_GAME, "Switch on Empty", "cg_switchonempty", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Switch weapons automatically when you attempt to fire an empty weapon.", 0},
     {ST_TAB_GAME, "Switch to Empty", "cg_switchtoempty", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Allow you to switch to an empty weapon, or ignore the switch request.", 0},
     {ST_TAB_GAME, "Simple Items", "cg_simpleitems", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Use 2D icons for map items, such as weapons, armor, health and power-ups.", 0},
+    {ST_TAB_GAME, "Simple Items Brightness", "cg_simpleitemsbrightness", ST_RANGE, 0.25f, 2.0f, 0.05f, NULL, 0, "Adjust the brightness of 2D item icons. Set to 1 for the original brightness.", 0},
     {ST_TAB_GAME, "Flag Style", "cg_flagstyle", ST_SELECT, 1.0f, 2.0f, 0.0f, stOpts_cg_flagstyle, 2, "Alter the visual style used for the team flags in CTF based gametypes.", 0},
     {ST_TAB_GAME, "Impact Sparks", "cg_impactsparks", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Customize whether hit players create sparks, and how long they last.", 0},
     {ST_TAB_GAME, "Sparks Velocity", "cg_impactsparksvelocity", ST_RANGE, -128.0f, 128.0f, 8.0f, NULL, 0, "The direction and speed in which impact spark embers float.", 0},
@@ -200,6 +204,7 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_GAME, "Config per Map", "cl_mapconfig", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Runs mapConfig-<map>.cfg from baseqz before a map loads (e.g. mapConfig-campgrounds.cfg). Other maps use mapConfig-default.cfg.", 1},
     {ST_TAB_GAME, "Enable Console", "com_allowconsole", ST_BOOL, 0.0f, 2.0f, 0.0f, NULL, 0, "Enable the ability to easily lower the console with the ~ key", 1},
     {ST_TAB_GAME, "Allow Console Chat", "cl_allowconsolechat", ST_BOOL, 0.0f, 0.0f, 0.0f, NULL, 0, "Enable the ability to chat in the console without the use of the 'say' command.", 1},
+    {ST_TAB_GAME, "Images in Chat", "cl_webImages", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Show linked images and GIFs below chat messages in the console. Turn this off to show links only.", 1},
     {ST_TAB_GAME, "Teammate Indicators", "cg_teammatenames", ST_SELECT, 0.0f, 2.0f, 0.0f, stOpts_cg_teammatenames, 3, "Names over your teammates, with their health and armor. Targeted shows them only near your crosshair.", 1},
     {ST_TAB_GAME, "Teammate POIs", "cg_teammatepois", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Markers over your teammates when Teammate Indicators is None.", 1},
     {ST_TAB_GAME, "Auto Stats", "ch_autostats", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Save the console with the final scores to a file under stats/ when a match ends.", 1},
@@ -235,7 +240,8 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_HUD, "Health Color Levels", "cg_healthColorLevels", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Use red, yellow and white thresholds for health colors and teammate markers.", 0},
     {ST_TAB_HUD, "Low Health Threshold", "cg_healthLow", ST_RANGE, 0.0f, 200.0f, 1.0f, NULL, 0, "Red when a hit of this damage or less would be lethal with the current health and armor.", 0},
     {ST_TAB_HUD, "Mid Health Threshold", "cg_healthMid", ST_RANGE, 0.0f, 300.0f, 1.0f, NULL, 0, "White when the damage needed for a lethal hit reaches this value. Values between the thresholds are yellow.", 0},
-    {ST_TAB_HUD, "Freeze Tag Totals", "cg_freezeTotals", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Show the total score and thaws of each team on the Freeze Tag scoreboard.", 0},
+    {ST_TAB_HUD, "Score Gap", "cg_drawScoreGap", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_cg_drawscoregap, 3, "In FFA and Duel, show how far you're behind the leader or, if you're in first place, how far you're ahead.", 0},
+    {ST_TAB_HUD, "Freeze Tag Totals", "cg_freezeTotals", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_cg_freezetotals, 3, "Choose which team totals appear on the Freeze Tag scoreboard.", 0},
     {ST_TAB_HUD, "Draw FPS", "cg_drawfps", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Display the frames per second in which the game is rendered.", 0},
     {ST_TAB_HUD, "Draw Lagometer", "cg_lagometer", ST_SELECT, 0.0f, 2.0f, 0.0f, stOpts_cg_lagometer, 3, "Display a network performance graph to monitor ping and packet loss.", 0},
     {ST_TAB_HUD, "Draw Rewards", "cg_drawrewards", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Display reward notifications when you receive a medal, such as 'Impressive'.", 0},
@@ -269,6 +275,8 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_HUD, "Demo Recording Name", "ch_recordmessage", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Display the name of the demo while it is being recorded.", 1},
     {ST_TAB_CROSSHAIR, "Crosshair", NULL, ST_HEADING, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, -1, 0},
     {ST_TAB_CROSSHAIR, "Preview", NULL, ST_CROSSHAIRPREVIEW, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, 0, 0},
+    {ST_TAB_CROSSHAIR, "My Crosshairs", NULL, ST_HEADING, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, -1, 0},
+    {ST_TAB_CROSSHAIR, "Name", NULL, ST_CROSSHAIRS, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, 0, 0},
     {ST_TAB_CROSSHAIR, "Style", NULL, ST_HEADING, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, 0, 0},
     {ST_TAB_CROSSHAIR, "Share", NULL, ST_HEADING, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, 1, 0},
     {ST_TAB_CROSSHAIR, "Crosshair Style", "cg_crosshairstyle", ST_SELECT, 0.0f, 0.0f, 0.0f, stOpts_cg_crosshairstyle, 2, "Choose a stock Quake Live crosshair or build your own.", 0, 0},
@@ -372,6 +380,7 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_WEAPONS, "Lightning Sway", "cg_truelightning", ST_RANGE, 0.0f, 1.0f, 0.1f, NULL, 0, "Control the amount your lightninggun stream visually bends.", 0},
     {ST_TAB_WEAPONS, "Show Actual Shotgun Pattern", "cg_trueshotgun", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Choose to see a visually nice looking spread or the accurate pattern.", 0},
     {ST_TAB_WEAPONS, "Rail Style", "cg_railstyle", ST_SELECT, 1.0f, 2.0f, 0.0f, stOpts_cg_railstyle, 2, "Customize the railgun trail effect.", 0},
+    {ST_TAB_WEAPONS, "Center Rail Beam", "cg_railcenter", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Move the starting point of your Railgun beam from the right side of the screen to the center when your weapon is hidden.", 0},
     {ST_TAB_WEAPONS, "Rail Color", "color1", ST_PALETTE, 1.0f, 27.0f, 0.0f, NULL, 0, "Color of your rail beam. The last color in the palette is black.", 0},
     {ST_TAB_WEAPONS, "Lightning Gun Color", "cg_lightningColor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "Tint color of the lightning gun beam. White keeps the default beam color.", 0},
     {ST_TAB_WEAPONS, "Rail Disc Color", "color2", ST_PALETTE, 1.0f, 27.0f, 0.0f, NULL, 0, "Color of your rail disc or spiral. The last color in the palette is black.", 0},
@@ -428,14 +437,21 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_VIDEO, "Scene Saturation", "r_bloomscenesaturation", ST_RANGE, 0.0f, 10.0f, 0.1f, NULL, 0, "The higher the scene saturation, the more colorful the non-bloomed world is.", 1},
     {ST_TAB_VIDEO, "Scene Intensity", "r_bloomsceneintensity", ST_RANGE, 0.0f, 10.0f, 0.1f, NULL, 0, "The higher the scene intensity, the brighter the non-bloomed world is.", 1},
     {ST_TAB_VIDEO, "Low Latency", "r_lowlatency", ST_SELECT, 0.0f, 2.0f, 0.0f, stOpts_r_lowlatency, 3, "Lowers input lag. On uses NVIDIA Reflex or AMD Anti-Lag 2 when the driver has them, otherwise the game waits for the card before reading input. Boost also asks the card for its highest clocks.", 1},
+#ifdef _WIN32
+    {ST_TAB_VIDEO, "Reflex 2", "r_lateturn", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Quake Zero updates your view with the latest mouse input just before sending each frame to the GPU. This works on any GPU and leaves shooting and movement unchanged.", 1},
+#endif
     {ST_TAB_VIDEO, "Latency Stats (Vulkan)", "r_latencystats", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Display the latency measured by the NVIDIA driver at the top of the screen.", 1},
     {ST_TAB_VIDEO, "Max Queued Frames", "r_maxqueuedframes", ST_SELECT, 0.0f, 2.0f, 0.0f, stOpts_r_maxqueuedframes, 3, "Frames the graphics card may have queued. Fewer frames lower the input lag and can cost FPS.", 1},
     {ST_TAB_VIDEO, "Busy Wait", "com_busywait", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Wait for the next frame by spinning instead of sleeping. Steadier frame times, more CPU use.", 1},
 #ifndef __APPLE__
-    {ST_TAB_VIDEO, "Multithreaded Rendering", "r_smp", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Draw each frame on its own thread while the next one is prepared. More FPS on CPUs with several cores, one extra frame of latency. With Low Latency on (Vulkan) the game waits for that thread before reading input. Applied with Apply Video Settings.", 1},
+    {ST_TAB_VIDEO, "Multithreaded Rendering", "r_smp", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Render on a separate thread while the game prepares the next frame. Can improve FPS on multicore CPUs with very little added latency. Click Apply Video Settings to confirm.", 1},
 #endif
     {ST_TAB_VIDEO, "Antialiasing", "r_ext_multisample", ST_SELECT, 0.0f, 8.0f, 0.0f, stOpts_r_ext_multisample, 4, "Smooths jagged edges. Higher values cost more FPS.", 1},
     {ST_TAB_VIDEO, "Anisotropic Filtering", "r_ext_max_anisotropy", ST_SELECT, 2.0f, 16.0f, 0.0f, stOpts_r_ext_max_anisotropy, 4, "Keeps floor and wall textures sharp when seen at a steep angle.", 1},
+#ifndef __APPLE__
+    {ST_TAB_VIDEO, "Distant Texture Sharpness", "r_texturesharpness", ST_RANGE, 0.0f, 2.0f, 0.1f, NULL, 0, "Sharpen distant textures. Set to 0 for the Quake Live look. Higher values can cause more shimmering as you move.", 1},
+#endif
+    {ST_TAB_VIDEO, "HD Icons", "r_hdicons", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Generate higher-resolution weapon, item, and medal icons from your Quake Live files to keep them sharp at larger sizes.", 1},
     {ST_TAB_VIDEO, "Background FPS", "com_maxfpsunfocused", ST_RANGE, 0.0f, 250.0f, 5.0f, NULL, 0, "FPS limit while the game window is in the background. 0 for no limit.", 1},
     {ST_TAB_VIDEO, "Minimized FPS", "com_maxfpsminimized", ST_RANGE, 0.0f, 60.0f, 5.0f, NULL, 0, "FPS limit while the game is minimized. 0 for no limit.", 1},
     {ST_TAB_VIDEO, "Bright Weapons", "cg_drawbrightweapons", ST_SELECT, 0.0f, 31.0f, 0.0f, stOpts_cg_drawbrightweapons, 9, "Draw weapons as flat, bright shapes that are easy to spot. Choose whose weapons; \"Map\" means the ones lying on the map. The outline for them is on the Team tab.", 1},
@@ -446,11 +462,14 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_SOUND, "Announcer Volume", "s_announcervolume", ST_RANGE, 0.0f, 1.0f, 0.1f, NULL, 0, "Adjust the volume of the announcer voice overs.", 0},
     {ST_TAB_SOUND, "Voice Volume", "s_voicevolume", ST_RANGE, 0.0f, 1.0f, 0.1f, NULL, 0, "Adjust the volume of the voice chat.", 0},
     {ST_TAB_SOUND, "Kill Beep Volume", "s_killbeepvolume", ST_RANGE, 0.0f, 2.0f, 0.1f, NULL, 0, "Volume of the kill beep.", 0},
+    {ST_TAB_SOUND, "Hit Beep Volume", "s_hitbeepvolume", ST_RANGE, 0.0f, 2.0f, 0.1f, NULL, 0, "Adjust the volume of the beep when you land a hit.", 0},
+    {ST_TAB_SOUND, "Damage Sound Volume", "s_damagesoundvolume", ST_RANGE, 0.0f, 2.0f, 0.1f, NULL, 0, "Adjust the volume of the sound when you take damage.", 0},
     {ST_TAB_SOUND, "Server Sounds Volume", "s_playsoundvolume", ST_RANGE, 0.0f, 2.0f, 0.1f, NULL, 0, "Volume of the sounds a server plays on its own, like a plugin's. 0 turns them off.", 0},
     {ST_TAB_SOUND, "Mute in Background", "s_mutebackground", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Silence the game while another window is in front or the game is minimized.", 0},
     {ST_TAB_SOUND, "Announcer Voice", "cg_announcer", ST_SELECT, 1.0f, 4.0f, 0.0f, stOpts_cg_announcer, 4, "The announcer's voice. Classic is the old Quake Live voice; lines it never had stay silent.", 1},
     {ST_TAB_SOUND, "Ambient Sound", "s_ambient", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Play ambient map sounds.", 1},
     {ST_TAB_SOUND, "Hit Beep Style", "cg_hitbeep", ST_SELECT, 0.0f, 10.0f, 0.0f, stOpts_cg_hitbeep, 11, "Sound played when obtaining a hit on an enemy player. Ascending and Descending use the three Quake Live hit beeps; the OSP and QC styles follow the damage of your hits.", 1},
+    {ST_TAB_SOUND, "Instant Hit Beep", "cg_predicthitbeep", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Play the hit beep as soon as the client predicts a Lightning Gun or Railgun hit, before the server confirms it.", 0},
     {ST_TAB_SOUND, "Damage Sound", "cg_damagesound", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "OSP Quake Champions sound when you take damage, louder and longer with more damage.", 0},
     {ST_TAB_SOUND, "Stack Hit Sounds", "cg_stackhitsounds", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Add up the damage of quick hits so the OSP hit beep climbs while you keep hitting.", 1},
     {ST_TAB_SOUND, "Hit Sound Stack Timeout", "cg_stackhitsoundstimeout", ST_RANGE, 0.0f, 2000.0f, 50.0f, NULL, 0, "Hits closer together than this many milliseconds are added up.", 0},
@@ -480,11 +499,12 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_SPECTATING, "Duel Health Bars", "cg_specduelhealtharmor", ST_SELECT, 0.0f, 3.0f, 0.0f, stOpts_cg_specduelhealtharmor, 4, "Displays both players' health and armor bars while spectating a duel. Segmented divides each bar into four equal sections.", 1},
     {ST_TAB_SPECTATING, "Duel Bars by Health", "cg_specduelhealthcolor", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Colors the duel bars according to each player's health instead of using gold.", 1},
     {ST_TAB_STREAMING, "Streaming", NULL, ST_HEADING, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, -1},
-    {ST_TAB_STREAMING, "Streamer Mode", "cl_streamermode", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Share live match data with OBS and other tools, and keep the last seconds of gameplay available for replay.", 0},
-    {ST_TAB_STREAMING, "Data Port", "cl_streamerport", ST_INPUT, 0.0f, 0.0f, 0.0f, NULL, 0, "Live data is served at http://127.0.0.1:port/events. Change the port if another program is using it.", 0},
-    {ST_TAB_STREAMING, "Data Rate", "cl_streamerrate", ST_RANGE, 1.0f, 60.0f, 1.0f, NULL, 0, "How many times per second live data is sent.", 0},
-    {ST_TAB_STREAMING, "Replay Length", "cl_replayseconds", ST_RANGE, 5.0f, 60.0f, 5.0f, NULL, 0, "Number of seconds of gameplay kept for replay.", 0},
-    {ST_TAB_STREAMING, "Replay", "replay", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, "Save the last seconds of gameplay as a video. Replays are saved in videos/replays, and videos/replay.mp4 always contains the latest one, ready to use in OBS.", 1},
+    {ST_TAB_STREAMING, "Streamer Mode", "cl_streamermode", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Add a scoreboard, frag feed, player stats, session stats, and instant replays to your stream. Only apps on this computer can access the data directly.", 0},
+    {ST_TAB_STREAMING, "Overlays", NULL, ST_OVERLAYS, 0.0f, 0.0f, 0.0f, NULL, 0, "Open the overlays page in your browser, then drag an overlay into OBS.", 0},
+    {ST_TAB_STREAMING, "Data Port", "cl_streamerport", ST_INPUT, 0.0f, 0.0f, 0.0f, NULL, 0, "Change this only if another app is using the port. Update the links in OBS if you change it.", 0},
+    {ST_TAB_STREAMING, "Data Rate", "cl_streamerrate", ST_RANGE, 1.0f, 60.0f, 1.0f, NULL, 0, "Overlay updates per second.", 0},
+    {ST_TAB_STREAMING, "Replay Length", "cl_replayseconds", ST_RANGE, 5.0f, 60.0f, 5.0f, NULL, 0, "Length of each replay in seconds.", 0},
+    {ST_TAB_STREAMING, "Replay", "replay", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, "Save the last few seconds to videos/replays. If you've added Instant Replay to OBS, the clip plays automatically on your stream.", 1},
     {ST_TAB_STREAMING, "Split Screen", "split", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, "While spectating, show the followed player and another player side by side. Press again to return to the normal view.", 1},
     {ST_TAB_STREAMING, "Next Split Player", "splitnext", ST_BIND, 0.0f, 0.0f, 0.0f, NULL, 0, "Change the player shown on the right side of the split screen.", 1},
 };

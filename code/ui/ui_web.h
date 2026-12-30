@@ -252,6 +252,7 @@ typedef enum {
     HM_NAV_PLAY,
     HM_NAV_BROWSER,
     HM_NAV_TRAINING,
+    HM_NAV_BENCHMARK,
     HM_NAV_REPLAYS,
     HM_NAV_STATS,
     HM_NAV_MATCHES,

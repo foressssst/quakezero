@@ -2,6 +2,7 @@
 
 #include "../renderercommon/vulkan/vulkan.h"
 #include "tr_common.h"
+#include "../renderercommon/tr_dxgi.h"
 
 void		VKimp_Init( glconfig_t *config );
 void		VKimp_Shutdown( qboolean unloadDLL );
@@ -20,12 +21,15 @@ qboolean	VK_CreateSurface( VkInstance instance, VkSurfaceKHR *pSurface );
 
 #define VERTEX_BUFFER_SIZE     (4 * 1024 * 1024)
 #define VERTEX_BUFFER_SIZE_HI  (8 * 1024 * 1024)
+#define GEOMETRY_HEAP_MIN      (200 * 1024 * 1024)
+
+#define LATE_TURN_BINDING      8
 
 #define STAGING_BUFFER_SIZE    (2 * 1024 * 1024)
 #define STAGING_BUFFER_SIZE_HI (24 * 1024 * 1024)
 
 #define IMAGE_CHUNK_SIZE (32 * 1024 * 1024)
-#define MAX_IMAGE_CHUNKS 56
+#define MAX_IMAGE_CHUNKS 256
 
 #define NUM_COMMAND_BUFFERS 2
 
@@ -58,6 +62,8 @@ typedef enum {
 	TYPE_COLOR_RED,
 	TYPE_FOG_ONLY,
 	TYPE_DOT,
+	TYPE_DLIGHT,
+	TYPE_DEPTH_ONLY,
 
 	TYPE_SIGNLE_TEXTURE_LIGHTING,
 	TYPE_SIGNLE_TEXTURE_LIGHTING_LINEAR,
@@ -186,6 +192,7 @@ typedef struct {
 	int line_width;
 	int fog_stage;
 	int abs_light;
+	int light_backs;
 	int allow_discard;
 	int acff;
 	struct {
@@ -197,6 +204,7 @@ typedef struct {
 typedef struct VK_Pipeline {
 	Vk_Pipeline_Def def;
 	VkPipeline handle[ RENDER_PASS_COUNT ];
+	uint32_t flat;
 } VK_Pipeline_t;
 
 typedef struct vkUniform_s {
@@ -259,6 +267,7 @@ void vk_get_pipeline_def( uint32_t pipeline, Vk_Pipeline_Def *def );
 
 void vk_create_post_process_pipeline( int program_index, uint32_t width, uint32_t height );
 void vk_create_pipelines( void );
+void vk_prepare_pipelines( void );
 
 void vk_clear_color( const vec4_t color );
 void vk_clear_depth( qboolean clear_stencil );
@@ -274,6 +283,9 @@ qboolean vk_ql_bloom( void );
 qboolean vk_bloom_wanted( void );
 void vk_low_latency_input( void );
 void vk_low_latency_flash( void );
+void vk_low_latency_front_done( void );
+void vk_low_latency_hand_over( void );
+void vk_release_swapchain( void );
 
 void vk_bind_pipeline( uint32_t pipeline );
 void vk_bind_index( void );
@@ -288,11 +300,16 @@ qboolean vk_bloom( void );
 
 qboolean vk_alloc_vbo( const byte *vbo_data, int vbo_size );
 void vk_update_mvp( const float *m );
+void vk_push_light( const vec3_t origin, float radius, const vec3_t color );
+void vk_late_turn_view( void );
+void vk_turn_with_view( qboolean turn );
 
 uint32_t vk_tess_index( uint32_t numIndexes, const void *src );
-void vk_bind_index_buffer( VkBuffer buffer, uint32_t offset );
+void vk_bind_index_buffer( VkBuffer buffer );
 #ifdef USE_VBO
 void vk_draw_indexed( uint32_t indexCount, uint32_t firstIndex );
+void vk_draw_ranges( const VkMultiDrawIndexedInfoEXT *ranges, uint32_t count );
+void vk_begin_occluders( uint32_t vertexOffset );
 #endif
 void vk_reset_descriptor( int index );
 void vk_update_descriptor( int index, VkDescriptorSet descriptor );
@@ -305,6 +322,8 @@ const char *vk_format_string( VkFormat format );
 void VBO_PrepareQueues( void );
 void VBO_RenderIBOItems( void );
 void VBO_ClearQueue( void );
+qboolean VBO_SelectLight( const vec3_t origin, float radius );
+void VBO_SelectAll( void );
 
 typedef struct vk_tess_s {
 	VkCommandBuffer command_buffer;
@@ -328,7 +347,6 @@ typedef struct vk_tess_s {
 	VkDeviceSize	vbo_offset[8];
 
 	VkBuffer		curr_index_buffer;
-	uint32_t		curr_index_offset;
 
 	struct {
 		uint32_t		start, end;
@@ -340,8 +358,14 @@ typedef struct vk_tess_s {
 	VkPipeline			last_pipeline;
 
 	uint32_t num_indexes;
+	uint32_t first_index;
 
 	VkRect2D scissor_rect;
+
+#ifdef _WIN32
+	VkCommandBuffer final_buffer;
+	VkCommandBuffer scene_buffer;
+#endif
 } vk_tess_t;
 
 typedef struct {
@@ -350,10 +374,28 @@ typedef struct {
 	VkSurfaceFormatKHR present_format;
 
 	uint32_t queue_family_index;
+	uint32_t deviceKey;
 	VkDevice device;
 	VkQueue queue;
 
 	VkSwapchainKHR swapchain;
+#ifdef _WIN32
+	struct {
+		qboolean supported;
+		qboolean nvidia;
+		qboolean intel;
+		qboolean wanted;
+		qboolean active;
+		qboolean direct;
+		qboolean takesBuffers;
+		byte luid[DXGI_LUID_SIZE];
+		VkDeviceMemory memory[DXGI_TEXTURES];
+		uint64_t copied[DXGI_TEXTURES];
+		uint64_t frame;
+		VkSemaphore drawnSemaphore;
+		VkSemaphore copiedSemaphore;
+	} dxgi;
+#endif
 	uint32_t swapchain_image_count;
 	VkImage swapchain_images[MAX_SWAPCHAIN_IMAGES];
 	qboolean swapchain_images_inited[MAX_SWAPCHAIN_IMAGES];
@@ -469,11 +511,35 @@ typedef struct {
 	} stats;
 
 	struct {
+		VkQueryPool pool;
+		double usPerTick;
+		uint64_t mask;
+		qboolean written[ NUM_COMMAND_BUFFERS ];
+		qboolean split[ NUM_COMMAND_BUFFERS ];
+		int64_t input[ NUM_COMMAND_BUFFERS ];
+		int64_t submitted[ NUM_COMMAND_BUFFERS ];
+		int64_t lastEnd;
+		int64_t hostUs;
+		uint64_t hostTicks;
+		int gpuUs;
+		int latencyUs;
+		int turnUs;
+		int64_t turn[ NUM_COMMAND_BUFFERS ];
+		int waitUs;
+		int acquireUs;
+		int submitUs;
+		int presentUs;
+		int draws;
+		int indexes;
+	} timer;
+
+	struct {
 		struct {
 			VkShaderModule gen[3][2][2][2];
 			VkShaderModule ident1[2][2][2];
 			VkShaderModule fixed[2][2][2];
 			VkShaderModule light[2];
+			VkShaderModule dlight[2];
 		} vert;
 		struct {
 			VkShaderModule gen0_df;
@@ -507,6 +573,16 @@ typedef struct {
 		VkShaderModule dot_vs;
 	} modules;
 
+	struct {
+		lateTurn_t mark;
+		float projection[16];
+		vec3_t axis[3];
+		qboolean active;
+		qboolean blocked;
+		qboolean view;
+		uint32_t instance;
+	} late;
+
 	VkPipelineCache pipelineCache;
 
 	VK_Pipeline_t pipelines[ MAX_VK_PIPELINES ];
@@ -514,6 +590,9 @@ typedef struct {
 	uint32_t pipelines_world_base;
 
 	int32_t pipeline_create_count;
+	qboolean pipelines_ready;
+	int32_t pipeline_late_count;
+	int32_t pipeline_late_us;
 
 	uint32_t skybox_pipeline;
 
@@ -523,7 +602,7 @@ typedef struct {
 	uint32_t fog_pipelines[2][3][2];
 
 #ifdef USE_LEGACY_DLIGHTS
-	uint32_t dlight_pipelines[2][3][2];
+	uint32_t dlight_pipelines[2][2][3][2];
 #endif
 
 #ifdef USE_PMLIGHT
@@ -546,6 +625,7 @@ typedef struct {
 	uint32_t surface_beam_pipeline;
 	uint32_t surface_axis_pipeline;
 	uint32_t dot_pipeline;
+	uint32_t occluder_pipeline;
 
 	VkPipeline gamma_pipeline;
 	VkPipeline gamma_neutral_pipeline;
@@ -570,6 +650,7 @@ typedef struct {
 	uint32_t frame_count;
 	qboolean active;
 	qboolean fillModeNonSolid;
+	qboolean cullDistance;
 	qboolean wideLines;
 	qboolean samplerAnisotropy;
 	qboolean fragmentStores;
@@ -582,17 +663,30 @@ typedef struct {
 
 	qboolean antiLag;
 	qboolean lowLatency2;
+	qboolean multiDraw;
 	uint64_t latencyFrame;
+	uint64_t latencyRenderFrame;
+	int64_t inputTime;
+	int64_t renderInputTime;
+	qboolean calibratedTimestamps;
 	VkSemaphore latencySemaphore;
 	uint64_t latencyValue;
 	int latencyModeSet;
 	int latencyMaxFps;
 	qboolean latencyLive;
+	qboolean latencyRenderLive;
 	qboolean latencyHeld;
 	float pacingDelay;
 	int pacingFloor;
 	int64_t pacingMark;
+	Q_ATOMIC int pacingPeriod;
+	float pacingGpu;
+	float pacingExtra;
+	float pacingHandover;
+	int pacingIdle;
 	qboolean swapchainPending;
+	volatile qboolean swapchainWanted;
+	qboolean swapchainHeld;
 
 	float maxAnisotropy;
 	float maxLod;
@@ -603,6 +697,7 @@ typedef struct {
 	VkFormat bloom_format;
 
 	VkImageLayout initSwapchainLayout;
+	VkImageLayout presentLayout;
 
 	qboolean clearAttachment;
 	qboolean fboActive;
@@ -654,6 +749,7 @@ typedef struct {
 		VkSampler handle[MAX_VK_SAMPLERS];
 		int filter_min;
 		int filter_max;
+		float sharpness;
 	} samplers;
 
 	struct defaults_t {

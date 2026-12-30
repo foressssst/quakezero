@@ -37,6 +37,9 @@ cvar_t *r_windowedHeight;
 cvar_t *r_customPixelAspect;
 cvar_t *r_displayRefresh;
 cvar_t *r_swapInterval;
+#ifdef _WIN32
+cvar_t *r_dxgiPresent;
+#endif
 cvar_t *r_uiFullScreen;
 
 float displayAspect;
@@ -157,6 +160,14 @@ void R_RegisterWindowCvars( void ) {
 	r_customPixelAspect = ri.Cvar_Get( "r_customPixelAspect", "1", CVAR_ARCHIVE | CVAR_LATCH );
 	r_displayRefresh = ri.Cvar_Get( "r_displayRefresh", "0", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE );
 	r_swapInterval = ri.Cvar_Get( "r_swapInterval", "0", CVAR_ARCHIVE | CVAR_USERSAVE );
+#ifdef _WIN32
+	r_dxgiPresent = ri.Cvar_Get( "r_dxgiPresent", "1", CVAR_ARCHIVE | CVAR_LATCH );
+	RI_Cvar_CheckRange( r_dxgiPresent, "0", "2", CV_INTEGER );
+	ri.Cvar_SetDescription( r_dxgiPresent, "Choose how Vulkan presents frames on Windows.\n"
+		" 0 - Use the graphics driver.\n"
+		" 1 - Use Windows on Intel graphics and on NVIDIA GPUs when the display is connected to another GPU.\n"
+		" 2 - Always use Windows." );
+#endif
 
 	r_uiFullScreen = ri.Cvar_Get( "r_uifullscreen", "0", 0 );
 

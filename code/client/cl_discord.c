@@ -75,7 +75,7 @@ static long long discordSince;
 static byte discordIn[16384];
 static int discordInLen;
 static void* discordMutex;
-static volatile int discordThreadState;
+static Q_ATOMIC int discordThreadState;
 static qboolean discordWanted;
 static char discordPending[2048];
 
@@ -371,7 +371,10 @@ static void Discord_Activity(char* json, int size) {
         if (!factory[0] && gametype >= 0 && gametype < (int)ARRAY_LEN(discordGametypes)) {
             Q_strncpyz(factory, discordGametypes[gametype], sizeof(factory));
         }
-        if (clc.demoplaying) {
+        if (CL_BenchmarkActive()) {
+            Com_sprintf(details, sizeof(details), "Running the benchmark");
+            state = map;
+        } else if (clc.demoplaying) {
             Com_sprintf(details, sizeof(details), "Watching a demo");
             state = map;
         } else {
@@ -546,7 +549,10 @@ static void Presence_Steam(int now) {
             Q_strncpyz(value[PK_MODE], discordGametypes[gametype], sizeof(value[PK_MODE]));
         }
         Q_strncpyz(value[PK_MAP], Info_ValueForKey(info, "mapname"), sizeof(value[PK_MAP]));
-        if (clc.demoplaying) {
+        if (CL_BenchmarkActive()) {
+            Q_strncpyz(value[PK_STATUS], "Running the benchmark", sizeof(value[PK_STATUS]));
+            Q_strncpyz(value[PK_STATE], "menu", sizeof(value[PK_STATE]));
+        } else if (clc.demoplaying) {
             Q_strncpyz(value[PK_STATUS], "Watching a demo", sizeof(value[PK_STATUS]));
             Q_strncpyz(value[PK_STATE], "demo", sizeof(value[PK_STATE]));
         } else {

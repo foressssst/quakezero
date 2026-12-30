@@ -304,40 +304,35 @@ void R_RotateForEntity( const trRefEntity_t *ent, const viewParms_t *viewParms,
 	or->viewOrigin[2] = DotProduct( delta, or->axis[2] ) * axisLength;
 }
 
-static void R_RotateForViewer( void )
+void R_ViewerMatrix( const orientationr_t *viewer, float *out )
 {
 	float	viewerMatrix[16];
-	vec3_t	origin;
+	int		i;
 
-	Com_Memset (&tr.or, 0, sizeof(tr.or));
-	tr.or.axis[0][0] = 1;
-	tr.or.axis[1][1] = 1;
-	tr.or.axis[2][2] = 1;
-	VectorCopy (tr.viewParms.or.origin, tr.or.viewOrigin);
-
-	VectorCopy( tr.viewParms.or.origin, origin );
-
-	viewerMatrix[0] = tr.viewParms.or.axis[0][0];
-	viewerMatrix[4] = tr.viewParms.or.axis[0][1];
-	viewerMatrix[8] = tr.viewParms.or.axis[0][2];
-	viewerMatrix[12] = -origin[0] * viewerMatrix[0] + -origin[1] * viewerMatrix[4] + -origin[2] * viewerMatrix[8];
-
-	viewerMatrix[1] = tr.viewParms.or.axis[1][0];
-	viewerMatrix[5] = tr.viewParms.or.axis[1][1];
-	viewerMatrix[9] = tr.viewParms.or.axis[1][2];
-	viewerMatrix[13] = -origin[0] * viewerMatrix[1] + -origin[1] * viewerMatrix[5] + -origin[2] * viewerMatrix[9];
-
-	viewerMatrix[2] = tr.viewParms.or.axis[2][0];
-	viewerMatrix[6] = tr.viewParms.or.axis[2][1];
-	viewerMatrix[10] = tr.viewParms.or.axis[2][2];
-	viewerMatrix[14] = -origin[0] * viewerMatrix[2] + -origin[1] * viewerMatrix[6] + -origin[2] * viewerMatrix[10];
+	for ( i = 0; i < 3; i++ ) {
+		viewerMatrix[ i ] = viewer->axis[i][0];
+		viewerMatrix[ i + 4 ] = viewer->axis[i][1];
+		viewerMatrix[ i + 8 ] = viewer->axis[i][2];
+		viewerMatrix[ i + 12 ] = -DotProduct( viewer->origin, viewer->axis[i] );
+	}
 
 	viewerMatrix[3] = 0;
 	viewerMatrix[7] = 0;
 	viewerMatrix[11] = 0;
 	viewerMatrix[15] = 1;
 
-	myGlMultMatrix( viewerMatrix, s_flipMatrix, tr.or.modelMatrix );
+	myGlMultMatrix( viewerMatrix, s_flipMatrix, out );
+}
+
+static void R_RotateForViewer( void )
+{
+	Com_Memset (&tr.or, 0, sizeof(tr.or));
+	tr.or.axis[0][0] = 1;
+	tr.or.axis[1][1] = 1;
+	tr.or.axis[2][2] = 1;
+	VectorCopy (tr.viewParms.or.origin, tr.or.viewOrigin);
+
+	R_ViewerMatrix( &tr.viewParms.or, tr.or.modelMatrix );
 
 	tr.viewParms.world = tr.or;
 }
@@ -433,6 +428,11 @@ static void R_SetupFrustum( viewParms_t *dest, float xmin, float xmax, float yma
 	SetPlaneSignbits( &dest->frustum[4] );
 }
 
+static float R_WidenHalf( float half, float zProj, float degrees )
+{
+	return zProj * tan( MIN( atan( half / zProj ) + DEG2RAD( degrees ), DEG2RAD( 88.0f ) ) );
+}
+
 void R_SetupProjection( viewParms_t *dest, float zProj, qboolean computeFrustum )
 {
 	float	xmin, xmax, ymin, ymax;
@@ -472,7 +472,11 @@ void R_SetupProjection( viewParms_t *dest, float zProj, qboolean computeFrustum 
 	dest->projectionMatrix[11] = -1;
 	dest->projectionMatrix[15] = 0;
 
-	if ( computeFrustum )
+	if ( computeFrustum && dest->lateTurn.guard > 0.0f && stereoSep == 0 ) {
+		xmax = R_WidenHalf( xmax, zProj, dest->lateTurn.guard );
+		ymax = R_WidenHalf( ymax, zProj, dest->lateTurn.guard );
+		R_SetupFrustum( dest, -xmax, xmax, ymax, zProj, stereoSep );
+	} else if ( computeFrustum )
 		R_SetupFrustum( dest, xmin, xmax, ymax, zProj, stereoSep );
 }
 
@@ -745,6 +749,9 @@ static qboolean SurfIsOffscreen( const drawSurf_t *drawSurf, qboolean *isMirror 
 	tess.needsNormal = qtrue;
 #endif
 	rb_surfaceTable[ *drawSurf->surface ]( drawSurf->surface );
+	if ( tess.mesh ) {
+		RB_WriteMesh();
+	}
 
 	for ( i = 0; i < tess.numVertexes; i++ )
 	{

@@ -29,6 +29,16 @@ static void R_BlurLine( byte *data, int count, int step, int radius ) {
 	}
 }
 
+static void R_GreyImage( byte *pic, int width, int height ) {
+	int		i;
+	byte	top;
+
+	for ( i = 0; i < width * height; i++, pic += 4 ) {
+		top = MAX( pic[0], MAX( pic[1], pic[2] ) );
+		pic[0] = pic[1] = pic[2] = top;
+	}
+}
+
 static void R_BlurImage( byte *pic, int *width, int *height ) {
 	int		f = *height / 256 > 1 ? *height / 256 : 1;
 	int		w = *width / f, h = *height / f;

@@ -43,6 +43,7 @@ woven in by Terry Thorsen 1/2003.
 #include "../qcommon/q_shared.h"
 #include "../qcommon/qcommon.h"
 #include "unzip.h"
+#include "../libdeflate/libdeflate.h"
 
 #ifndef local
 #define local static
@@ -131,6 +132,7 @@ typedef struct
     unz_file_info_internal cur_file_info_internal; /* private info about it*/
     file_in_zip_read_info_s* pfile_in_zip_read;    /* structure about the current
                                            file if we are decompressing it */
+    struct libdeflate_decompressor* decompressor;
     int encrypted;
 #ifndef NOUNCRYPT
     unsigned long keys[3]; /* keys defining the pseudo-random sequence */
@@ -464,6 +466,7 @@ zlib_filefunc_def* pzlib_filefunc_def;
                                  (us.offset_central_dir + us.size_central_dir);
     us.central_pos = central_pos;
     us.pfile_in_zip_read = NULL;
+    us.decompressor = NULL;
     us.encrypted = 0;
 
     s = (unz_s*)ALLOC(sizeof(unz_s));
@@ -494,6 +497,7 @@ unzFile file;
     if (s->pfile_in_zip_read != NULL)
         unzCloseCurrentFile(file);
 
+    libdeflate_free_decompressor(s->decompressor);
     ZCLOSE(s->z_filefunc, s->filestream);
     TRYFREE(s);
     return UNZ_OK;
@@ -798,16 +802,60 @@ extern int ZEXPORT unzGetCurrentFileInfoPosition(unzFile file, unsigned long* po
     return UNZ_OK;
 }
 
-extern int ZEXPORT unzGetCurrentFileOffset(unzFile file, unsigned long* offset) {
-    unz_s* s;
+static uLong unzlocal_Short(const unsigned char* p) {
+    return p[0] | (uLong)p[1] << 8;
+}
 
-    if (file == NULL)
-        return UNZ_PARAMERROR;
-    s = (unz_s*)file;
-    if (!s->current_file_ok)
+static uLong unzlocal_Long(const unsigned char* p) {
+    return unzlocal_Short(p) | unzlocal_Short(p + 2) << 16;
+}
+
+/*
+  Read the whole central directory with a single read; release it with free().
+  NULL if it cannot be read.
+*/
+extern unsigned char* ZEXPORT unzReadDirectory(unzFile file) {
+    unz_s* s = (unz_s*)file;
+    unsigned char* directory;
+
+    if (s == NULL || !s->size_central_dir)
+        return NULL;
+    directory = malloc(s->size_central_dir);
+    if (directory == NULL)
+        return NULL;
+    if (ZSEEK(s->z_filefunc, s->filestream, s->offset_central_dir + s->byte_before_the_zipfile, ZLIB_FILEFUNC_SEEK_SET) != 0 ||
+        ZREAD(s->z_filefunc, s->filestream, directory, s->size_central_dir) != s->size_central_dir) {
+        free(directory);
+        return NULL;
+    }
+    return directory;
+}
+
+/*
+  Describe the entry found at *at and move *at to the next one.
+*/
+extern int ZEXPORT unzGetDirectoryEntry(unzFile file, const unsigned char* directory, unsigned long* at, unz_directory_entry* entry) {
+    const unz_s* s = (const unz_s*)file;
+    const unsigned char* p;
+    uLong left, size;
+
+    if (s == NULL || directory == NULL || *at >= s->size_central_dir)
         return UNZ_END_OF_LIST_OF_FILE;
-
-    *offset = s->cur_file_info_internal.offset_curfile + s->byte_before_the_zipfile;
+    p = directory + *at;
+    left = s->size_central_dir - *at;
+    if (left < SIZECENTRALDIRITEM || unzlocal_Long(p) != 0x02014b50)
+        return UNZ_BADZIPFILE;
+    entry->name_length = unzlocal_Short(p + 28);
+    size = SIZECENTRALDIRITEM + entry->name_length;
+    if (left < size)
+        return UNZ_BADZIPFILE;
+    entry->name = (const char*)p + SIZECENTRALDIRITEM;
+    entry->pos = s->offset_central_dir + *at;
+    entry->offset = unzlocal_Long(p + 42) + s->byte_before_the_zipfile;
+    entry->crc = unzlocal_Long(p + 16);
+    entry->compressed_size = unzlocal_Long(p + 20);
+    entry->uncompressed_size = unzlocal_Long(p + 24);
+    *at += size + unzlocal_Short(p + 30) + unzlocal_Short(p + 32);
     return UNZ_OK;
 }
 
@@ -1099,16 +1147,11 @@ const char* password;
     if (pfile_in_zip_read_info == NULL)
         return UNZ_INTERNALERROR;
 
-    pfile_in_zip_read_info->read_buffer = (char*)ALLOC(UNZ_BUFSIZE);
+    pfile_in_zip_read_info->read_buffer = NULL;
     pfile_in_zip_read_info->offset_local_extrafield = offset_local_extrafield;
     pfile_in_zip_read_info->size_local_extrafield = size_local_extrafield;
     pfile_in_zip_read_info->pos_local_extrafield = 0;
     pfile_in_zip_read_info->raw = raw;
-
-    if (pfile_in_zip_read_info->read_buffer == NULL) {
-        TRYFREE(pfile_in_zip_read_info);
-        return UNZ_INTERNALERROR;
-    }
 
     pfile_in_zip_read_info->stream_initialised = 0;
 
@@ -1144,28 +1187,6 @@ const char* password;
 
     pfile_in_zip_read_info->stream.total_out = 0;
 
-    if ((s->cur_file_info.compression_method == Z_DEFLATED) &&
-        (!raw)) {
-        pfile_in_zip_read_info->stream.zalloc = (alloc_func)0;
-        pfile_in_zip_read_info->stream.zfree = (free_func)0;
-        pfile_in_zip_read_info->stream.opaque = (voidpf)0;
-        pfile_in_zip_read_info->stream.next_in = (voidpf)0;
-        pfile_in_zip_read_info->stream.avail_in = 0;
-
-        if (inflateInit2(&pfile_in_zip_read_info->stream, -MAX_WBITS) == Z_OK)
-            pfile_in_zip_read_info->stream_initialised = 1;
-        else {
-            TRYFREE(pfile_in_zip_read_info);
-            return UNZ_INTERNALERROR;
-        }
-        /* windowBits is passed < 0 to tell that there is no zlib header.
-         * Note that in this case inflate *requires* an extra "dummy" byte
-         * after the compressed stream in order to complete decompression and
-         * return Z_STREAM_END.
-         * In unzip, i don't wait absolutely Z_STREAM_END because I known the
-         * size of both compressed and uncompressed data
-         */
-    }
     pfile_in_zip_read_info->rest_read_compressed =
         s->cur_file_info.compressed_size;
     pfile_in_zip_read_info->rest_read_uncompressed =
@@ -1225,6 +1246,62 @@ int raw;
     return unzOpenCurrentFile3(file, method, level, raw, NULL);
 }
 
+static qboolean unzlocal_StartStream(file_in_zip_read_info_s* info) {
+    info->read_buffer = (char*)ALLOC(UNZ_BUFSIZE);
+    if (info->read_buffer == NULL)
+        return qfalse;
+    if (info->compression_method != Z_DEFLATED || info->raw)
+        return qtrue;
+
+    info->stream.zalloc = (alloc_func)0;
+    info->stream.zfree = (free_func)0;
+    info->stream.opaque = (voidpf)0;
+    info->stream.next_in = (voidpf)0;
+    info->stream.avail_in = 0;
+    if (inflateInit2(&info->stream, -MAX_WBITS) != Z_OK) {
+        TRYFREE(info->read_buffer);
+        info->read_buffer = NULL;
+        return qfalse;
+    }
+    info->stream_initialised = 1;
+    return qtrue;
+}
+
+static qboolean unzlocal_ReadWhole(unz_s* s, voidp buf) {
+    file_in_zip_read_info_s* info = s->pfile_in_zip_read;
+    const uLong size = info->rest_read_uncompressed;
+    const uLong csize = info->rest_read_compressed;
+    const qboolean stored = info->compression_method == 0;
+    void* data = buf;
+    qboolean done;
+
+    if (!size || !csize || (stored && csize != size))
+        return qfalse;
+    if (!stored) {
+        if (s->decompressor == NULL)
+            s->decompressor = libdeflate_alloc_decompressor();
+        data = s->decompressor ? malloc(csize) : NULL;
+        if (data == NULL)
+            return qfalse;
+    }
+
+    done = ZSEEK(info->z_filefunc, info->filestream, info->pos_in_zipfile + info->byte_before_the_zipfile, ZLIB_FILEFUNC_SEEK_SET) == 0 &&
+           ZREAD(info->z_filefunc, info->filestream, data, csize) == csize;
+    if (!stored) {
+        done = done && libdeflate_deflate_decompress(s->decompressor, data, csize, buf, size, NULL) == LIBDEFLATE_SUCCESS;
+        free(data);
+    }
+    if (!done)
+        return qfalse;
+
+    info->crc32 = libdeflate_crc32(0, buf, size);
+    info->pos_in_zipfile += csize;
+    info->rest_read_compressed = 0;
+    info->rest_read_uncompressed = 0;
+    info->stream.total_out = size;
+    return qtrue;
+}
+
 /*
   Read bytes from the current file.
   buf contain buffer where data must be copied
@@ -1252,10 +1329,16 @@ unsigned len;
     if (pfile_in_zip_read_info == NULL)
         return UNZ_PARAMERROR;
 
-    if (pfile_in_zip_read_info->read_buffer == NULL)
-        return UNZ_END_OF_LIST_OF_FILE;
-    if (len == 0)
+    if (len == 0 || (pfile_in_zip_read_info->rest_read_uncompressed == 0 && !pfile_in_zip_read_info->raw))
         return 0;
+    if (pfile_in_zip_read_info->read_buffer == NULL) {
+        const uLong size = pfile_in_zip_read_info->rest_read_uncompressed;
+
+        if (!pfile_in_zip_read_info->raw && len >= size && unzlocal_ReadWhole(s, buf))
+            return (int)size;
+        if (!unzlocal_StartStream(pfile_in_zip_read_info))
+            return UNZ_INTERNALERROR;
+    }
 
     pfile_in_zip_read_info->stream.next_out = (Bytef*)buf;
 

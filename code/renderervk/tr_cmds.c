@@ -20,6 +20,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "tr_local.h"
+#include "../renderercommon/tr_smp.h"
 
 #include <setjmp.h>
 
@@ -67,16 +68,65 @@ static void R_PerformanceCounters( void ) {
 static void (QDECL *smpPrintf)( int printLevel, const char *fmt, ... );
 static void (QDECL *smpError)( int errorLevel, const char *fmt, ... ) __attribute__ ((noreturn, format (printf, 2, 3)));
 static jmp_buf smpAbort;
-static char smpPrints[16384];
-static int smpPrintsLen;
+static void (*smpCvarSet)( const char *name, const char *value );
+static void (*smpExecuteText)( int exec_when, const char *text );
+static void *(*smpMalloc)( int bytes );
+static void (*smpFree)( void *buf );
+
+#define SMP_CVAR -1
+#define SMP_COMMAND -2
+
+static char smpQueue[16384];
+static int smpQueueLen;
 static int smpErrorLevel;
 static char smpErrorText[MAXPRINTMSG];
 static int smpBackEndMsec;
 
+static void R_SmpQueue( int kind, const char *text, const char *value ) {
+	const int textLen = (int)strlen( text ) + 1;
+	const int valueLen = (int)strlen( value ) + 1;
+	char *to = smpQueue + smpQueueLen;
+
+	if ( smpQueueLen + (int)sizeof( int ) + textLen + valueLen > (int)sizeof( smpQueue ) ) {
+		return;
+	}
+	Com_Memcpy( to, &kind, sizeof( int ) );
+	Com_Memcpy( to + sizeof( int ), text, textLen );
+	Com_Memcpy( to + sizeof( int ) + textLen, value, valueLen );
+	smpQueueLen += (int)sizeof( int ) + textLen + valueLen;
+}
+
+static void R_SmpCvarSet( const char *name, const char *value ) {
+	if ( GLimp_IsRenderThread() ) {
+		R_SmpQueue( SMP_CVAR, name, value );
+	} else {
+		smpCvarSet( name, value );
+	}
+}
+
+static void R_SmpExecuteText( int exec_when, const char *text ) {
+	if ( GLimp_IsRenderThread() ) {
+		R_SmpQueue( SMP_COMMAND, text, "" );
+	} else {
+		smpExecuteText( exec_when, text );
+	}
+}
+
+static void *R_SmpMalloc( int bytes ) {
+	return GLimp_IsRenderThread() ? malloc( bytes ) : smpMalloc( bytes );
+}
+
+static void R_SmpFree( void *buf ) {
+	if ( GLimp_IsRenderThread() ) {
+		free( buf );
+	} else {
+		smpFree( buf );
+	}
+}
+
 static void QDECL R_SmpPrintf( int printLevel, const char *fmt, ... ) {
 	char text[MAXPRINTMSG];
 	va_list argptr;
-	int len;
 
 	va_start( argptr, fmt );
 	Q_vsnprintf( text, sizeof( text ), fmt, argptr );
@@ -87,13 +137,7 @@ static void QDECL R_SmpPrintf( int printLevel, const char *fmt, ... ) {
 		return;
 	}
 
-	len = (int)strlen( text ) + 1;
-	if ( smpPrintsLen + (int)sizeof( int ) + len > (int)sizeof( smpPrints ) ) {
-		return;
-	}
-	Com_Memcpy( smpPrints + smpPrintsLen, &printLevel, sizeof( int ) );
-	Com_Memcpy( smpPrints + smpPrintsLen + sizeof( int ), text, len );
-	smpPrintsLen += sizeof( int ) + len;
+	R_SmpQueue( printLevel, text, "" );
 }
 
 static void QDECL R_SmpError( int errorLevel, const char *fmt, ... ) __attribute__ ((noreturn, format (printf, 2, 3)));
@@ -117,14 +161,24 @@ static void QDECL R_SmpError( int errorLevel, const char *fmt, ... ) {
 }
 
 static void R_SmpFlush( void ) {
-	int pos, level;
+	int pos = 0;
 
-	for ( pos = 0; pos < smpPrintsLen; pos += (int)strlen( smpPrints + pos ) + 1 ) {
-		Com_Memcpy( &level, smpPrints + pos, sizeof( int ) );
-		pos += sizeof( int );
-		smpPrintf( level, "%s", smpPrints + pos );
+	while ( pos < smpQueueLen ) {
+		const char *text = smpQueue + pos + sizeof( int );
+		const char *value = text + strlen( text ) + 1;
+		int kind;
+
+		Com_Memcpy( &kind, smpQueue + pos, sizeof( int ) );
+		if ( kind == SMP_CVAR ) {
+			smpCvarSet( text, value );
+		} else if ( kind == SMP_COMMAND ) {
+			smpExecuteText( EXEC_APPEND, text );
+		} else {
+			smpPrintf( kind, "%s", text );
+		}
+		pos = (int)( value - smpQueue ) + (int)strlen( value ) + 1;
 	}
-	smpPrintsLen = 0;
+	smpQueueLen = 0;
 }
 
 static void R_SmpRaise( void ) {
@@ -138,58 +192,47 @@ static void R_SmpRaise( void ) {
 	smpError( level, "%s", smpErrorText );
 }
 
-static volatile int64_t smpWakeTime;
-static volatile int64_t smpDoneTime;
-static volatile float smpWorkAvg;
-static int64_t smpInputTime;
-static float smpFrontAvg;
-static float smpFrontDev;
+static volatile int rbWorkUs;
+static refFrameStats_t frameStats;
+
+static void R_LatchFrameStats( int frontWaitUs ) {
+	frameStats.gpuUs = vk.timer.gpuUs;
+	frameStats.latencyUs = vk.timer.latencyUs;
+	frameStats.turnUs = vk.timer.turnUs;
+	frameStats.gpuWaitUs = vk.timer.waitUs;
+	frameStats.acquireUs = vk.timer.acquireUs;
+	frameStats.submitUs = vk.timer.submitUs;
+	frameStats.presentUs = vk.timer.presentUs;
+	frameStats.backUs = rbWorkUs;
+	frameStats.frontWaitUs = frontWaitUs;
+	frameStats.draws = vk.timer.draws;
+	frameStats.triangles = vk.timer.indexes / 3;
+}
+
+void RE_FrameStats( refFrameStats_t *stats ) {
+	if ( !stats ) {
+		tr.frameStatsWanted = qfalse;
+		return;
+	}
+	tr.frameStatsWanted = qtrue;
+	*stats = frameStats;
+}
 
 static void RB_RenderThread( void ) {
 	const backEndData_t *data;
-	int64_t start;
+	int64_t start, end;
 
-	setjmp( smpAbort );
+	if ( setjmp( smpAbort ) ) {
+		vk_release_swapchain();
+	}
 
 	while ( ( data = GLimp_RendererSleep() ) != NULL ) {
 		start = ri.Microseconds();
 		RB_ExecuteRenderCommands( data );
-		smpDoneTime = ri.Microseconds();
-		smpWorkAvg += ( (float)( smpDoneTime - start ) - smpWorkAvg ) * 0.125f;
+		end = ri.Microseconds();
+		rbWorkUs = (int)( end - start );
+		R_SmpFrameDone( start, end, vk.timer.waitUs + vk.timer.acquireUs + vk.timer.submitUs + vk.timer.presentUs );
 	}
-}
-
-void R_SmpInputWait( void ) {
-	int64_t wake, end, now;
-
-	wake = smpWakeTime;
-	if ( smpDoneTime >= wake ) {
-		return;
-	}
-	end = wake + (int64_t)( smpWorkAvg - smpFrontAvg - 2.0f * smpFrontDev );
-	now = ri.Microseconds();
-	if ( end - now > 1500 && ri.SleepMicroseconds ) {
-		ri.SleepMicroseconds( end - now - 1000 );
-	}
-	while ( smpDoneTime < wake && ri.Microseconds() < end ) {
-	}
-}
-
-void R_SmpInputMark( void ) {
-	smpInputTime = glConfig.smpActive ? ri.Microseconds() : 0;
-}
-
-static void R_SmpFrontDone( void ) {
-	float front, err;
-
-	if ( !smpInputTime ) {
-		return;
-	}
-	front = (float)( ri.Microseconds() - smpInputTime );
-	smpInputTime = 0;
-	err = front - smpFrontAvg;
-	smpFrontAvg += err * 0.125f;
-	smpFrontDev += ( ( err < 0.0f ? -err : err ) - smpFrontDev ) * 0.125f;
 }
 
 void R_InitCommandBuffers( void ) {
@@ -201,7 +244,7 @@ void R_InitCommandBuffers( void ) {
 
 	ri.Printf( PRINT_ALL, "Trying SMP acceleration...\n" );
 
-	smpPrintsLen = 0;
+	smpQueueLen = 0;
 	smpErrorLevel = -1;
 
 	if ( !GLimp_SpawnRenderThread( RB_RenderThread ) ) {
@@ -213,8 +256,16 @@ void R_InitCommandBuffers( void ) {
 
 	smpPrintf = ri.Printf;
 	smpError = ri.Error;
+	smpCvarSet = ri.Cvar_Set;
+	smpExecuteText = ri.Cmd_ExecuteText;
+	smpMalloc = ri.Malloc;
+	smpFree = ri.Free;
 	ri.Printf = R_SmpPrintf;
 	ri.Error = R_SmpError;
+	ri.Cvar_Set = R_SmpCvarSet;
+	ri.Cmd_ExecuteText = R_SmpExecuteText;
+	ri.Malloc = R_SmpMalloc;
+	ri.Free = R_SmpFree;
 
 	glConfig.smpActive = qtrue;
 }
@@ -236,6 +287,10 @@ void R_ShutdownCommandBuffers( void ) {
 
 	ri.Printf = smpPrintf;
 	ri.Error = smpError;
+	ri.Cvar_Set = smpCvarSet;
+	ri.Cmd_ExecuteText = smpExecuteText;
+	ri.Malloc = smpMalloc;
+	ri.Free = smpFree;
 }
 
 void R_SyncRenderThread( void ) {
@@ -253,6 +308,7 @@ void R_WaitRenderThread( void ) {
 static void R_IssueRenderCommands( void ) {
 	renderCommandList_t	*cmdList;
 	qboolean screenshot;
+	int64_t start;
 
 	cmdList = &backEndData->commands;
 
@@ -265,8 +321,10 @@ static void R_IssueRenderCommands( void ) {
 	backEndData->frameSceneNum = tr.frameSceneNum;
 	backEndData->frameHasWorld = tr.frameHasWorld;
 
+	vk_low_latency_front_done();
+
 	if ( glConfig.smpActive ) {
-		R_SmpFrontDone();
+		start = ri.Microseconds();
 		if ( GLimp_FrontEndSleep() ) {
 			if ( r_showSmp->integer ) {
 				ri.Printf( PRINT_ALL, "R" );
@@ -276,6 +334,8 @@ static void R_IssueRenderCommands( void ) {
 		}
 
 		R_SyncRenderThread();
+		R_SmpAdjustDelay( start );
+		R_LatchFrameStats( (int)( ri.Microseconds() - start ) );
 		R_SmpRaise();
 
 		smpBackEndMsec = backEnd.pc.msec;
@@ -306,6 +366,7 @@ static void R_IssueRenderCommands( void ) {
 
 	if ( !r_skipBackEnd->integer ) {
 		R_Font_QueueUpload();
+		vk_low_latency_hand_over();
 		if ( glConfig.smpActive ) {
 			smpWakeTime = ri.Microseconds();
 			GLimp_WakeRenderer( backEndData );
@@ -313,7 +374,10 @@ static void R_IssueRenderCommands( void ) {
 				R_WaitRenderThread();
 			}
 		} else {
+			start = ri.Microseconds();
 			RB_ExecuteRenderCommands( backEndData );
+			rbWorkUs = (int)( ri.Microseconds() - start );
+			R_LatchFrameStats( 0 );
 		}
 	}
 }
@@ -583,7 +647,7 @@ void RE_EndFrame( int *frontEndMsec, int *backEndMsec ) {
 
 		R_SyncRenderThread();
 
-		if ( r_textureMode->modified ) {
+		if ( r_textureMode->modified || r_textureSharpness->modified ) {
 			GL_TextureMode( r_textureMode->string );
 		}
 

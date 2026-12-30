@@ -175,6 +175,44 @@ static void RB_Font_renderDraw( void *uptr, const float *verts, const float *tco
 	}
 }
 
+static void RB_Font_renderRun( void *uptr, const FONSrunQuad *quads, int count, float x, float y, unsigned int color ) {
+	drawQuads2DCommand_t *cmd;
+	quad2D_t *quad;
+	int i;
+
+	(void)uptr;
+
+	if ( !fontShader || !tr.registered || count <= 0 ) {
+		return;
+	}
+	cmd = R_GetCommandBuffer( sizeof( *cmd ) + count * sizeof( *quad ) );
+	if ( !cmd ) {
+		return;
+	}
+	cmd->commandId = RC_DRAW_QUADS_2D;
+	cmd->shader = R_GetShaderByHandle( fontShader );
+	cmd->numQuads = count;
+
+	quad = (quad2D_t *)( cmd + 1 );
+	for ( i = 0; i < count; i++, quads++, quad++ ) {
+		const unsigned int c = quads->tint ? ( quads->tint & 0x00ffffffu ) | ( color & 0xff000000u ) : color;
+
+		quad->x0 = x + quads->x0;
+		quad->y0 = y + quads->y0;
+		quad->x1 = x + quads->x1;
+		quad->y1 = y + quads->y1;
+		quad->s0 = quads->s0;
+		quad->t0 = quads->t0;
+		quad->s1 = quads->s1;
+		quad->t1 = quads->t1;
+		quad->color.rgba[0] = c & 0xff;
+		quad->color.rgba[1] = ( c >> 8 ) & 0xff;
+		quad->color.rgba[2] = ( c >> 16 ) & 0xff;
+		quad->color.rgba[3] = ( c >> 24 ) & 0xff;
+	}
+	Vector4Copy( colorWhite, g_fontColor2D );
+}
+
 static void RB_Font_renderDelete( void *uptr ) {
 	(void)uptr;
 	fontImage = NULL;
@@ -335,6 +373,7 @@ void R_InitFonts( void ) {
 	params.renderDraw = RB_Font_renderDraw;
 	params.renderDelete = RB_Font_renderDelete;
 	params.renderEmoji = RB_Font_renderEmoji;
+	params.renderRun = RB_Font_renderRun;
 
 	fontContext = fonsCreateInternal( &params );
 	if ( !fontContext ) {

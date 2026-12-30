@@ -18,7 +18,7 @@
 
 #define PACKAGE_NAME  "libjpeg-turbo"
 
-#define VERSION  "3.2.1"
+#define VERSION  "3.2.2"
 
 #if defined(_WIN64) || defined(__LP64__) || defined(__x86_64__) || defined(__aarch64__) || defined(_M_ARM64)
 #define SIZEOF_SIZE_T  8

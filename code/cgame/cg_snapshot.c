@@ -31,15 +31,66 @@ static void CG_ResetEntity(centity_t* cent) {
 
     VectorCopy(cent->currentState.origin, cent->lerpOrigin);
     VectorCopy(cent->currentState.angles, cent->lerpAngles);
+    VectorClear(cent->steady);
     if (cent->currentState.eType == ET_PLAYER) {
         CG_ResetPlayerEntity(cent);
     }
     CG_LocalShotArrived(cent);
 }
 
+#define STEADY_KEEP 0.75f
+#define STEADY_LIMIT 4.0f
+#define STEADY_TURN 0.5f
+#define STEADY_MAX_STEP 50
+
+static void CG_SteadyPlayer(centity_t* cent, int msec) {
+    const trajectory_t* from = &cent->currentState.pos;
+    const trajectory_t* to = &cent->nextState.pos;
+    const qboolean flying = cent->currentState.groundEntityNum == ENTITYNUM_NONE &&
+                            cent->nextState.groundEntityNum == ENTITYNUM_NONE;
+    vec3_t turn;
+    float speed, length;
+    int i;
+
+    VectorClear(cent->nextSteady);
+    if (!cent->interpolate || msec <= 0 || msec > STEADY_MAX_STEP) {
+        return;
+    }
+
+    turn[0] = to->trDelta[0] - from->trDelta[0];
+    turn[1] = to->trDelta[1] - from->trDelta[1];
+    speed = MAX(from->trDelta[0] * from->trDelta[0] + from->trDelta[1] * from->trDelta[1],
+                to->trDelta[0] * to->trDelta[0] + to->trDelta[1] * to->trDelta[1]);
+
+    for (i = 0; i < 3; i++) {
+        float ahead = cent->steady[i];
+
+        if (i == 2 ? flying : turn[0] * turn[0] + turn[1] * turn[1] <= STEADY_TURN * STEADY_TURN * speed) {
+            ahead += from->trBase[i] + (from->trDelta[i] + to->trDelta[i]) * 0.0005f * msec - to->trBase[i];
+        }
+        cent->nextSteady[i] = ahead * STEADY_KEEP;
+    }
+    length = VectorLength(cent->nextSteady);
+    if (length > STEADY_LIMIT) {
+        VectorScale(cent->nextSteady, STEADY_LIMIT / length, cent->nextSteady);
+    }
+}
+
+void CG_SteadyOrigin(const centity_t* cent, float f, vec3_t origin) {
+    int i;
+
+    if (!cg_smoothPlayers.integer) {
+        return;
+    }
+    for (i = 0; i < 3; i++) {
+        origin[i] += cent->steady[i] + (cent->nextSteady[i] - cent->steady[i]) * f;
+    }
+}
+
 static void CG_TransitionEntity(centity_t* cent) {
     int i;
 
+    VectorCopy(cent->nextSteady, cent->steady);
     cent->stuckAxes = 0;
     if (cent->interpolate && cent->nextState.number < MAX_CLIENTS && cg.snap->serverTime > cent->snapShotTime) {
         float dt = (cg.snap->serverTime - cent->snapShotTime) * 0.001f;
@@ -320,6 +371,7 @@ static void CG_TransitionSnapshot(void) {
 
     BG_PlayerStateToEntityState(&cg.snap->ps, &cg_entities[cg.snap->ps.clientNum].currentState, qfalse);
     cg_entities[cg.snap->ps.clientNum].interpolate = qfalse;
+    VectorCopy(cg_entities[cg.snap->ps.clientNum].nextSteady, cg_entities[cg.snap->ps.clientNum].steady);
 
     for (i = 0; i < cg.snap->numEntities; i++) {
         cent = &cg_entities[cg.snap->entities[i].number];
@@ -367,6 +419,11 @@ static void CG_SetNextSnap(snapshot_t* snap) {
 
     BG_PlayerStateToEntityState(&snap->ps, &cg_entities[snap->ps.clientNum].nextState, qfalse);
     cg_entities[cg.snap->ps.clientNum].interpolate = qtrue;
+    CG_SteadyPlayer(&cg_entities[snap->ps.clientNum],
+                    snap->ps.clientNum != cg.snap->ps.clientNum ||
+                            ((snap->ps.eFlags ^ cg.snap->ps.eFlags) & EF_TELEPORT_BIT)
+                        ? 0
+                        : snap->serverTime - cg.snap->serverTime);
 
     for (num = 0; num < snap->numEntities; num++) {
         es = &snap->entities[num];
@@ -378,6 +435,9 @@ static void CG_SetNextSnap(snapshot_t* snap) {
             cent->interpolate = qfalse;
         } else {
             cent->interpolate = qtrue;
+        }
+        if (es->number < MAX_CLIENTS) {
+            CG_SteadyPlayer(cent, snap->serverTime - cg.snap->serverTime);
         }
     }
 
@@ -432,6 +492,7 @@ static snapshot_t* CG_ReadNextSnapshot(void) {
                 }
             }
             CG_AddLagometerSnapshotInfo(dest);
+            CG_KeepBodies(dest);
             return dest;
         }
 

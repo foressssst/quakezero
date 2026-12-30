@@ -1130,7 +1130,8 @@ static void SV_UserMove(client_t* cl, msg_t* msg, qboolean delta) {
         oldcmd = cmd;
     }
 
-    if (cl->frames[cl->messageAcknowledge & PACKET_MASK].messageAcked <= 0) {
+    if (!cl->frames[cl->messageAcknowledge & PACKET_MASK].acked) {
+        cl->frames[cl->messageAcknowledge & PACKET_MASK].acked = qtrue;
         cl->frames[cl->messageAcknowledge & PACKET_MASK].messageAcked = Sys_Milliseconds();
     }
 

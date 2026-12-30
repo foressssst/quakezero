@@ -113,6 +113,7 @@ static void Steam_WorkshopListen(qboolean asServer);
 static void Steam_P2PListen(qboolean asServer);
 static void Steam_P2PStart(void);
 static void Steam_P2PStop(void);
+static void Steam_VoiceQuit(void);
 static void Steam_AuthListen(void);
 static void Steam_ServersListen(void);
 static void Steam_StatsListen(void);
@@ -197,6 +198,7 @@ typedef struct {
     uint64_t(QDECL* SubscribeItem)(void* self, uint64_t item);
     uint64_t(QDECL* UnsubscribeItem)(void* self, uint64_t item);
     void*(QDECL* Utils)(void);
+    int(QDECL* GetMediumFriendAvatar)(void* self, uint64_t steamId);
     int(QDECL* GetLargeFriendAvatar)(void* self, uint64_t steamId);
     steamBool_t(QDECL* RequestUserInformation)(void* self, uint64_t steamId, steamBool_t nameOnly);
     steamBool_t(QDECL* GetImageSize)(void* self, int image, unsigned int* width, unsigned int* height);
@@ -229,7 +231,6 @@ typedef struct {
                          unsigned int sampleRate);
     int(QDECL* DecompressVoice)(void* self, const void* compressed, unsigned int compressedSize, void* dest,
                                 unsigned int destSize, unsigned int* written, unsigned int sampleRate);
-    unsigned int(QDECL* GetVoiceOptimalSampleRate)(void* self);
     uint64_t(QDECL* GetUserSteamID)(void* self);
 
     unsigned int(QDECL* GetAuthSessionTicket)(void* self, void* ticket, int maxTicket, unsigned int* written);
@@ -257,7 +258,6 @@ typedef struct {
     void* gameServerNetworking;
     void* user;
     void* friends;
-    qboolean voiceRecording;
     steamCallback_t p2pClient;
     steamCallback_t p2pServer;
     unsigned int authTicket;
@@ -384,6 +384,7 @@ static qboolean Steam_Bind(void) {
     STEAM_BIND_OPT(SubscribeItem, "SteamAPI_ISteamUGC_SubscribeItem");
     STEAM_BIND_OPT(UnsubscribeItem, "SteamAPI_ISteamUGC_UnsubscribeItem");
     STEAM_BIND_OPT(Utils, "SteamUtils");
+    STEAM_BIND_OPT(GetMediumFriendAvatar, "SteamAPI_ISteamFriends_GetMediumFriendAvatar");
     STEAM_BIND_OPT(GetLargeFriendAvatar, "SteamAPI_ISteamFriends_GetLargeFriendAvatar");
     STEAM_BIND_OPT(RequestUserInformation, "SteamAPI_ISteamFriends_RequestUserInformation");
     STEAM_BIND_OPT(GetImageSize, "SteamAPI_ISteamUtils_GetImageSize");
@@ -400,7 +401,6 @@ static qboolean Steam_Bind(void) {
     STEAM_BIND_OPT(StopVoiceRecording, "SteamAPI_ISteamUser_StopVoiceRecording");
     STEAM_BIND_OPT(GetVoice, "SteamAPI_ISteamUser_GetVoice");
     STEAM_BIND_OPT(DecompressVoice, "SteamAPI_ISteamUser_DecompressVoice");
-    STEAM_BIND_OPT(GetVoiceOptimalSampleRate, "SteamAPI_ISteamUser_GetVoiceOptimalSampleRate");
     STEAM_BIND_OPT(GetUserSteamID, "SteamAPI_ISteamUser_GetSteamID");
     STEAM_BIND_OPT(SetInGameVoiceSpeaking, "SteamAPI_ISteamFriends_SetInGameVoiceSpeaking");
     STEAM_BIND_OPT(SetRichPresence, "SteamAPI_ISteamFriends_SetRichPresence");
@@ -678,7 +678,6 @@ SD_RET(int, GetVoice, 10,
 SD_RET(int, DecompressVoice, 11,
        (void* self, const void* a, unsigned int b, void* c, unsigned int d, unsigned int* e, unsigned int f),
        (self, a, b, c, d, e, f))
-SD_RET(unsigned int, GetVoiceOptimalSampleRate, 12, (void* self), (self))
 SD_RET(unsigned int, GetAuthSessionTicket, 13, (void* self, void* a, int b, unsigned int* c), (self, a, b, c))
 SD_VOID(CancelAuthTicket, 16, (void* self, unsigned int a), (self, a))
 
@@ -686,6 +685,7 @@ SD_RET(const char*, GetPersonaName, 0, (void* self), (self))
 SD_RET(int, GetFriendCount, 3, (void* self, int a), (self, a))
 SD_RET(int, GetFriendPersonaState, 6, (void* self, uint64_t a), (self, a))
 SD_RET(const char*, GetFriendPersonaName, 7, (void* self, uint64_t a), (self, a))
+SD_RET(int, GetMediumFriendAvatar, 35, (void* self, uint64_t a), (self, a))
 SD_RET(int, GetLargeFriendAvatar, 36, (void* self, uint64_t a), (self, a))
 SD_RET(steamBool_t, RequestUserInformation, 37, (void* self, uint64_t a, steamBool_t b), (self, a, b))
 
@@ -1049,6 +1049,7 @@ static void SD_Bind(void) {
     SD_SET(SubscribeItem);
     SD_SET(UnsubscribeItem);
     SD_SET(Utils);
+    SD_SET(GetMediumFriendAvatar);
     SD_SET(GetLargeFriendAvatar);
     SD_SET(RequestUserInformation);
     SD_SET(GetImageSize);
@@ -1072,7 +1073,6 @@ static void SD_Bind(void) {
     SD_SET(StopVoiceRecording);
     SD_SET(GetVoice);
     SD_SET(DecompressVoice);
-    SD_SET(GetVoiceOptimalSampleRate);
     SD_SET(GetUserSteamID);
     SD_SET(GetAuthSessionTicket);
     SD_SET(CancelAuthTicket);
@@ -1676,6 +1676,7 @@ void Steam_Shutdown(void) {
         st.loggedOn = qfalse;
         st.numTracked = 0;
     }
+    Steam_VoiceQuit();
     Steam_P2PStop();
     if (st.clientUp) {
         st.API_Shutdown();
@@ -3113,47 +3114,196 @@ qboolean Steam_VoiceReady(void) {
     return (qboolean)(st.clientUp && st.user && st.StartVoiceRecording != NULL);
 }
 
-void Steam_VoiceStart(void) {
-    if (!Steam_VoiceReady() || st.voiceRecording) {
-        return;
-    }
-    st.voiceRecording = qtrue;
+#define STEAM_VOICE_SLOTS 32
+#define STEAM_VOICE_BYTES 0x4000
+#define STEAM_VOICE_POLL_MSEC 5
+
+typedef struct {
+    int size;
+    byte* data;
+} steamVoicePacket_t;
+
+static struct {
+    void* mutex;
+    void* wake;
+    Q_ATOMIC int state;
+    Q_ATOMIC int speaking;
+    qboolean active;
+    qboolean recording;
+    steamVoicePacket_t slots[STEAM_VOICE_SLOTS];
+    int head;
+    int tail;
+} steamVoice;
+
+static void Steam_VoiceOpen(void) {
     if (st.friends && st.SetInGameVoiceSpeaking) {
         st.SetInGameVoiceSpeaking(st.friends, st.GetUserSteamID(st.user), 1);
     }
     st.StartVoiceRecording(st.user);
-    Com_DPrintf("Started recording - optimal sample rate %u\n", st.GetVoiceOptimalSampleRate
-                                                                   ? st.GetVoiceOptimalSampleRate(st.user)
-                                                                   : 0);
 }
 
-void Steam_VoiceStop(void) {
-    if (!Steam_VoiceReady() || !st.voiceRecording) {
-        return;
-    }
-    st.voiceRecording = qfalse;
+static void Steam_VoiceClose(void) {
     st.StopVoiceRecording(st.user);
     if (st.friends && st.SetInGameVoiceSpeaking) {
         st.SetInGameVoiceSpeaking(st.friends, st.GetUserSteamID(st.user), 0);
     }
 }
 
-qboolean Steam_VoiceRecording(void) {
-    return st.voiceRecording;
-}
-
-int Steam_VoiceCapture(void* buffer, int maxSize) {
+static int Steam_VoiceRead(void* buffer, int maxSize) {
     unsigned int written = 0;
-    int result;
 
-    if (!Steam_VoiceReady() || !st.voiceRecording || !st.GetVoice) {
-        return 0;
-    }
-    result = st.GetVoice(st.user, 1, buffer, (unsigned int)maxSize, &written, 0, NULL, 0, NULL, 0);
-    if (result != 0) {
+    if (!st.GetVoice || st.GetVoice(st.user, 1, buffer, (unsigned int)maxSize, &written, 0, NULL, 0, NULL, 0) != 0) {
         return 0;
     }
     return (int)written;
+}
+
+static void Steam_VoiceFill(void) {
+    static byte buffer[STEAM_VOICE_BYTES];
+    steamVoicePacket_t* packet;
+    byte* copy;
+    int size;
+
+    Sys_MutexLock(steamVoice.mutex);
+    size = steamVoice.head - steamVoice.tail;
+    Sys_MutexUnlock(steamVoice.mutex);
+    if (size >= STEAM_VOICE_SLOTS) {
+        return;
+    }
+    size = Steam_VoiceRead(buffer, sizeof(buffer));
+    copy = size > 0 ? malloc(size) : NULL;
+    if (!copy) {
+        return;
+    }
+    memcpy(copy, buffer, size);
+    Sys_MutexLock(steamVoice.mutex);
+    packet = &steamVoice.slots[steamVoice.head % STEAM_VOICE_SLOTS];
+    packet->size = size;
+    packet->data = copy;
+    steamVoice.head++;
+    Sys_MutexUnlock(steamVoice.mutex);
+}
+
+static qboolean Steam_VoicePop(steamVoicePacket_t* out) {
+    qboolean popped = qfalse;
+
+    Sys_MutexLock(steamVoice.mutex);
+    if (steamVoice.tail != steamVoice.head) {
+        *out = steamVoice.slots[steamVoice.tail % STEAM_VOICE_SLOTS];
+        steamVoice.tail++;
+        popped = qtrue;
+    }
+    Sys_MutexUnlock(steamVoice.mutex);
+    return popped;
+}
+
+static void Steam_VoiceThread(void* argument) {
+    (void)argument;
+    while (steamVoice.state == 1) {
+        Sys_SemaphoreWait(steamVoice.wake);
+        if (steamVoice.state != 1 || !steamVoice.speaking) {
+            continue;
+        }
+        Steam_VoiceOpen();
+        while (steamVoice.state == 1 && steamVoice.speaking) {
+            Steam_VoiceFill();
+            Sys_Sleep(STEAM_VOICE_POLL_MSEC);
+        }
+        Steam_VoiceFill();
+        Steam_VoiceClose();
+    }
+    steamVoice.state = 3;
+}
+
+static qboolean Steam_VoiceWorker(void) {
+    if (steamVoice.active) {
+        return qtrue;
+    }
+    if (!steamVoice.mutex) {
+        steamVoice.mutex = Sys_MutexCreate();
+    }
+    if (!steamVoice.wake) {
+        steamVoice.wake = Sys_SemaphoreCreate();
+    }
+    if (!steamVoice.mutex || !steamVoice.wake) {
+        return qfalse;
+    }
+    steamVoice.state = 1;
+    if (!Sys_ThreadCreate(Steam_VoiceThread, NULL)) {
+        steamVoice.state = 0;
+        return qfalse;
+    }
+    steamVoice.active = qtrue;
+    return qtrue;
+}
+
+static void Steam_VoiceQuit(void) {
+    steamVoicePacket_t packet;
+    int waited;
+
+    if (steamVoice.active) {
+        steamVoice.speaking = 0;
+        steamVoice.state = 2;
+        Sys_SemaphorePost(steamVoice.wake);
+        for (waited = 0; steamVoice.state != 3 && waited < 2000; waited++) {
+            Sys_Sleep(1);
+        }
+        while (Steam_VoicePop(&packet)) {
+            free(packet.data);
+        }
+        steamVoice.active = qfalse;
+    } else if (steamVoice.recording) {
+        Steam_VoiceClose();
+    }
+    steamVoice.recording = qfalse;
+}
+
+void Steam_VoiceStart(void) {
+    if (!Steam_VoiceReady() || steamVoice.recording) {
+        return;
+    }
+    steamVoice.recording = qtrue;
+    if (Steam_VoiceWorker()) {
+        steamVoice.speaking = 1;
+        Sys_SemaphorePost(steamVoice.wake);
+    } else {
+        Steam_VoiceOpen();
+    }
+}
+
+void Steam_VoiceStop(void) {
+    if (!Steam_VoiceReady() || !steamVoice.recording) {
+        return;
+    }
+    steamVoice.recording = qfalse;
+    if (steamVoice.active) {
+        steamVoice.speaking = 0;
+    } else {
+        Steam_VoiceClose();
+    }
+}
+
+qboolean Steam_VoiceRecording(void) {
+    return steamVoice.recording;
+}
+
+int Steam_VoiceCapture(void* buffer, int maxSize) {
+    steamVoicePacket_t packet;
+    int size;
+
+    if (!Steam_VoiceReady()) {
+        return 0;
+    }
+    if (!steamVoice.active) {
+        return steamVoice.recording ? Steam_VoiceRead(buffer, maxSize) : 0;
+    }
+    if (!Steam_VoicePop(&packet)) {
+        return 0;
+    }
+    size = packet.size < maxSize ? packet.size : maxSize;
+    Com_Memcpy(buffer, packet.data, size);
+    free(packet.data);
+    return size;
 }
 
 int Steam_VoiceDecompress(const void* compressed, int size, void* out, int outSize) {
@@ -3190,7 +3340,7 @@ typedef struct {
 
 static struct {
     void* mutex;
-    volatile int state;
+    Q_ATOMIC int state;
     qboolean active;
     steamP2PPacket_t slots[STEAM_P2P_CHANNELS][STEAM_P2P_SLOTS];
     int head[STEAM_P2P_CHANNELS];
@@ -3798,27 +3948,45 @@ qboolean Steam_InviteToGame(uint64_t steamId, const char* connect) {
 }
 
 #define STEAM_MAX_AVATARS 128
+#define STEAM_AVATAR_RETRY 30000
 
-qboolean Steam_AvatarImage(uint64_t steamId, byte** rgba, int* width, int* height) {
-    static uint64_t asked[STEAM_MAX_AVATARS];
-    static int numAsked;
-    unsigned int w = 0, h = 0;
+int Steam_AvatarHandle(uint64_t steamId) {
+    static struct {
+        uint64_t steamId;
+        int time;
+    } asked[STEAM_MAX_AVATARS];
+    static int nextAsked;
     int image, i;
 
-    if (!steamId || !st.clientUp || !st.friends || !st.utils || !st.GetLargeFriendAvatar || !st.GetImageSize ||
-        !st.GetImageRGBA) {
-        return qfalse;
+    if (!steamId || !st.clientUp || !st.friends || !st.GetLargeFriendAvatar) {
+        return 0;
     }
     image = st.GetLargeFriendAvatar(st.friends, steamId);
     if (image == 0 && st.RequestUserInformation) {
-        for (i = 0; i < numAsked && asked[i] != steamId; i++) {
+        for (i = 0; i < STEAM_MAX_AVATARS && asked[i].steamId != steamId; i++) {
         }
-        if (i == numAsked && numAsked < STEAM_MAX_AVATARS) {
-            asked[numAsked++] = steamId;
+        if (i == STEAM_MAX_AVATARS) {
+            i = nextAsked;
+            nextAsked = (nextAsked + 1) % STEAM_MAX_AVATARS;
+            asked[i].steamId = 0;
+        }
+        if (!asked[i].steamId || Sys_Milliseconds() - asked[i].time > STEAM_AVATAR_RETRY) {
+            asked[i].steamId = steamId;
+            asked[i].time = Sys_Milliseconds();
             st.RequestUserInformation(st.friends, steamId, qfalse);
         }
     }
-    if (image <= 0 || !st.GetImageSize(st.utils, image, &w, &h) || !w || !h || w > 512 || h > 512) {
+    if (image <= 0 && st.GetMediumFriendAvatar) {
+        image = st.GetMediumFriendAvatar(st.friends, steamId);
+    }
+    return image > 0 ? image : 0;
+}
+
+qboolean Steam_AvatarImage(int image, byte** rgba, int* width, int* height) {
+    unsigned int w = 0, h = 0;
+
+    if (image <= 0 || !st.utils || !st.GetImageSize || !st.GetImageRGBA || !st.GetImageSize(st.utils, image, &w, &h) ||
+        !w || !h || w > 512 || h > 512) {
         return qfalse;
     }
     *rgba = (byte*)Z_Malloc(w * h * 4);

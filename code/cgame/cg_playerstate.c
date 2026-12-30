@@ -381,9 +381,18 @@ static int cg_ospKillHitTime;
 static int cg_ospStackedDamage;
 static int cg_ospLastHitTime;
 
-static sfxHandle_t CG_HitBeepSound(const playerState_t* ps) {
-    int tier = ps->generic1 >> 6;
+#define MAX_PREDICTED_HITS 32
+#define HEARD_PLUM_TIME 500
 
+static struct {
+    int shotTime;
+    int weapon;
+} cg_predictedHits[MAX_PREDICTED_HITS];
+static int cg_numPredictedHits;
+static int cg_heardPlums[WP_NUM_WEAPONS];
+static int cg_heardPlumTime;
+
+static sfxHandle_t CG_HitBeepSound(int tier) {
     if (cg_hitBeep.integer == 1) {
         return cgs.media.hitSounds[1];
     }
@@ -402,21 +411,70 @@ static sfxHandle_t CG_HitBeepSound(const playerState_t* ps) {
     }
 }
 
+static void CG_PlayHitBeep(int tier) {
+    if (cg_hitBeep.integer == 10) {
+        trap_S_StartLocalSoundVolume(cgs.media.ospHitSounds[2][0], CHAN_LOCAL_SOUND, s_hitBeepVolume.value);
+    } else if (cg_hitBeep.integer >= 1 && cg_hitBeep.integer <= 3) {
+        trap_S_StartLocalSoundVolume(CG_HitBeepSound(tier), CHAN_LOCAL_SOUND, s_hitBeepVolume.value);
+    }
+}
+
+void CG_PredictedHitBeep(int shotTime, int weapon) {
+    int i;
+
+    if (cg_numPredictedHits == MAX_PREDICTED_HITS) {
+        return;
+    }
+    for (i = cg_numPredictedHits++; i > 0 && cg_predictedHits[i - 1].shotTime > shotTime; i--) {
+        cg_predictedHits[i] = cg_predictedHits[i - 1];
+    }
+    cg_predictedHits[i].shotTime = shotTime;
+    cg_predictedHits[i].weapon = weapon;
+    CG_PlayHitBeep(weapon == WP_RAILGUN ? 3 : 0);
+    CG_OSP_HitBeepDamage(weapon == WP_RAILGUN ? 80 : 6);
+}
+
+qboolean CG_TakeHeardPlum(int weapon) {
+    if (weapon < 0 || weapon >= WP_NUM_WEAPONS || cg_heardPlums[weapon] <= 0) {
+        return qfalse;
+    }
+    cg_heardPlums[weapon]--;
+    return qtrue;
+}
+
+static int CG_TakePredictedHits(qboolean confirmed) {
+    int taken = 0;
+
+    if (cg.time - cg_heardPlumTime > HEARD_PLUM_TIME) {
+        memset(cg_heardPlums, 0, sizeof(cg_heardPlums));
+    }
+    while (taken < cg_numPredictedHits && cg_predictedHits[taken].shotTime <= cg.ackedCommandTime) {
+        if (confirmed) {
+            cg_heardPlums[cg_predictedHits[taken].weapon]++;
+            cg_heardPlumTime = cg.time;
+        }
+        taken++;
+    }
+    cg_numPredictedHits -= taken;
+    memmove(cg_predictedHits, cg_predictedHits + taken, cg_numPredictedHits * sizeof(cg_predictedHits[0]));
+    return taken;
+}
+
 static void CG_CheckHitSounds(const playerState_t* ps, const playerState_t* ops) {
-    if (ps->persistant[PERS_HITS] > ops->persistant[PERS_HITS]) {
+    const int hits = ps->persistant[PERS_HITS] - ops->persistant[PERS_HITS];
+    const int heard = CG_TakePredictedHits((qboolean)(hits > 0));
+
+    if (hits > 0) {
         if (cg_killBeep.integer >= 1 &&
             ps->persistant[PERS_ATTACKEE_ARMOR] > ops->persistant[PERS_ATTACKEE_ARMOR]) {
             cg_ospKillHitTime = cg.time;
             trap_S_StartLocalSoundVolume(cgs.media.killBeepSounds[cg_killBeep.integer - 1],
                                          CHAN_LOCAL_SOUND, s_killBeepVolume.value);
-        } else if (cg_hitBeep.integer == 10) {
-            trap_S_StartLocalSound(cgs.media.ospHitSounds[2][0], CHAN_LOCAL_SOUND);
-        } else if (cg_hitBeep.integer >= 4) {
-        } else if (cg_hitBeep.integer) {
-            trap_S_StartLocalSound(CG_HitBeepSound(ps), CHAN_LOCAL_SOUND);
+        } else if (hits > heard) {
+            CG_PlayHitBeep(ps->generic1 >> 6);
         }
-    } else if (ps->persistant[PERS_HITS] < ops->persistant[PERS_HITS] && cg_hitBeep.integer) {
-        trap_S_StartLocalSound(cgs.media.hitTeamSound, CHAN_LOCAL_SOUND);
+    } else if (hits < 0 && cg_hitBeep.integer) {
+        trap_S_StartLocalSoundVolume(cgs.media.hitTeamSound, CHAN_LOCAL_SOUND, s_hitBeepVolume.value);
     }
 }
 
@@ -456,7 +514,7 @@ void CG_OSP_HitBeepDamage(int damage) {
 
     sfx = cgs.media.ospHitSounds[set][bracket];
     if (sfx) {
-        trap_S_StartLocalSound(sfx, CHAN_LOCAL_SOUND);
+        trap_S_StartLocalSoundVolume(sfx, CHAN_LOCAL_SOUND, s_hitBeepVolume.value);
     }
 }
 
@@ -468,7 +526,7 @@ static void CG_OSP_DamageTakenSound(int damage) {
     }
     bracket = (damage <= 25) ? 0 : (damage <= 50) ? 1 : (damage <= 75) ? 2 : 3;
     if (cgs.media.gotDamageSounds[bracket]) {
-        trap_S_StartLocalSound(cgs.media.gotDamageSounds[bracket], CHAN_LOCAL_SOUND);
+        trap_S_StartLocalSoundVolume(cgs.media.gotDamageSounds[bracket], CHAN_LOCAL_SOUND, s_damageSoundVolume.value);
     }
 }
 

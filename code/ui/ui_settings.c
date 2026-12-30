@@ -29,6 +29,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define ST_TEAM_MODEL_W 360.0f
 
 #include "ui_settings.h"
+#include "../qcommon/crosshair_code.h"
 #include "ui_settings_table.h"
 
 #include "../qcommon/crosshair.h"
@@ -200,8 +201,23 @@ typedef enum {
     ST_HIT_RGBCANCEL,
     ST_HIT_CODECOPY,
     ST_HIT_CODEPASTE,
-    ST_HIT_CROSSHAIRBACK
+    ST_HIT_OVERLAYOPEN,
+    ST_HIT_OVERLAYCOPY,
+    ST_HIT_CROSSHAIRBACK,
+    ST_HIT_MINE,
+    ST_HIT_MINESAVE,
+    ST_HIT_MINERENAME,
+    ST_HIT_MINEDELETE
 } stHitType_t;
+
+typedef struct {
+    qboolean custom;
+    float v[CHV_COUNT];
+    vec4_t color;
+    float outline[3];
+    int shader;
+    float size;
+} stCrosshair_t;
 
 #define ST_MAX_SKINS 10
 
@@ -254,6 +270,12 @@ static struct {
     int crosshairBack;
     int selectFocus;
     qboolean fromIngame;
+
+    xsEntry_t mine[XS_MAX];
+    stCrosshair_t mineLook[XS_MAX];
+    int mineCount;
+    int minePick;
+    int mineWait;
 } st;
 
 static const vec4_t strBlack80 = {0.0f, 0.0f, 0.0f, 0.8f};
@@ -295,6 +317,10 @@ static const vec4_t strMenuThumb = SM_RGB(17, 17, 17);
 #define STR_BAR 8.0f
 #define STR_OPTION_H 40.0f
 #define STR_MENU_H 198.0f
+#define ST_MINE_PAD SM_Len(10.0f)
+#define ST_MINE_GAP SM_Len(10.0f)
+#define ST_MINE_TILE SM_Len(88.0f)
+#define ST_MINE_NAME SM_Len(22.0f)
 
 static void ST_ReadBind(int i) {
     const char* command = stCvars[i].cvar;
@@ -331,6 +357,14 @@ static void ST_Read(int i) {
 }
 
 static void ST_ReadVideoPresetRow(void);
+
+static qboolean ST_SetAtStartup(int i) {
+    if (!stCvars[i].cvar || stCvars[i].widget == ST_BIND) {
+        return qfalse;
+    }
+    return trap_Cvar_Flags(stCvars[i].cvar) & CVAR_STARTUP ? qtrue : qfalse;
+}
+
 static void ST_ReadAll(void) {
     int i;
 
@@ -370,6 +404,8 @@ static const stPreset_t stCrosshairPresets[] = {
     {CH_SHAPE_ASTERISK, CH_SIDES_ALL, 1.5f, 4.0f, 6.0f, 1.0f, 0, 1.5f, 9.0f, 3.0f, 0.6f, 0, 2.0f, 1.0f, 1, 1.0f, 0.6f},
     {CH_SHAPE_BRACKET, CH_SIDES_ALL, 1.5f, 9.0f, 5.0f, 1.0f, 0, 1.5f, 9.0f, 3.0f, 0.6f, 0, 2.0f, 1.0f, 1, 1.0f, 0.6f},
 };
+
+static void ST_ForgetMine(void);
 
 static void ST_SetCrosshairValue(const char* name, float value) {
     char text[32];
@@ -418,6 +454,7 @@ static void ST_ApplyCrosshairPreset(int index) {
     }
 
     trap_Cvar_Set("cg_crosshairpreset", "");
+    ST_ForgetMine();
     ST_ReadAll();
 }
 
@@ -496,7 +533,9 @@ static void ST_Set(int i, const char* value) {
         ST_ReadVideoPresetRow();
         return;
     }
-    trap_Cvar_Set(stCvars[i].cvar, value);
+    if (stCvars[i].cvar) {
+        trap_Cvar_Set(stCvars[i].cvar, value);
+    }
     if (value != st.values[i]) {
         Q_strncpyz(st.values[i], value, sizeof(st.values[i]));
     }
@@ -814,6 +853,7 @@ static float ST_ContentHeight(int widget) {
         case ST_PALETTE:
             return SM_Len(36.0f);
         case ST_CODE:
+        case ST_OVERLAYS:
             return SM_Len(36.0f) + SM_WEB_BUTTON_H;
         case ST_MODEL:
         case ST_MODELSKIN:
@@ -889,6 +929,8 @@ static int ST_WordSpaced(float x, float base, const char* text, float width, con
 static float ST_BindWidth(int i) {
     return SM_Percent(stLayout[i].w - 2 * STR_ROW_PAD, 40.0f);
 }
+
+static float ST_MineHeight(float w);
 
 static float ST_RowHeight(int i) {
     int widget = stCvars[i].widget;
@@ -1000,14 +1042,17 @@ static void ST_Layout(void) {
             pairTop = -1;
             continue;
         }
-        if (stCvars[i].widget == ST_CROSSHAIRPREVIEW) {
+        if (stCvars[i].widget == ST_CROSSHAIRPREVIEW || stCvars[i].widget == ST_CROSSHAIRS) {
             float top = y[0] > y[1] ? y[0] : y[1];
+            qboolean mine = (qboolean)(stCvars[i].widget == ST_CROSSHAIRS);
 
-            st.crosshairPreviewRow = i;
+            if (!mine) {
+                st.crosshairPreviewRow = i;
+            }
             stLayout[i].x = x;
             stLayout[i].y = top;
             stLayout[i].w = inner;
-            stLayout[i].h = ST_RowHeight(i);
+            stLayout[i].h = mine ? ST_MineHeight(inner) : ST_RowHeight(i);
             stLayout[i].odd = qtrue;
             y[0] = y[1] = top + stLayout[i].h;
             n[0] = n[1] = 0;
@@ -1069,6 +1114,9 @@ static float ST_ControlX(int i) {
 }
 
 static float ST_ControlW(int i) {
+    if (stCvars[i].widget == ST_CROSSHAIRS) {
+        return SM_Len(220.0f);
+    }
     return SM_Percent(stLayout[i].w - 2 * STR_ROW_PAD, 39.3333333333f);
 }
 
@@ -1158,6 +1206,41 @@ static void ST_DrawCode(int i, float x, float y, const smRect_t* clip) {
     bx += copyW + gap;
     SM_WebButton(bx, by, pasteW, "Paste", qfalse, SM_Over(ST_HIT_CODEPASTE, i), clip);
     SM_Hit(bx, by, pasteW, SM_WEB_BUTTON_H, ST_HIT_CODEPASTE, i, clip);
+}
+
+static const char* ST_OverlayState(void) {
+    char clients[16];
+
+    if (!(int)trap_Cvar_VariableValue("cl_streamerMode")) {
+        return "Off";
+    }
+    trap_Cvar_VariableStringBuffer("cl_streamerClients", clients, sizeof(clients));
+    return atoi(clients) < 0 ? "Port in use. Choose another port below." : atoi(clients) ? "Connected" : "Ready";
+}
+
+static const char* ST_OverlayLink(void) {
+    return va("http://127.0.0.1:%i/", (int)trap_Cvar_VariableValue("cl_streamerPort"));
+}
+
+static void ST_DrawOverlays(int i, float x, float y, const smRect_t* clip) {
+    static const char* const labels[2] = {"Open", "Copy Link"};
+    static const int hits[2] = {ST_HIT_OVERLAYOPEN, ST_HIT_OVERLAYCOPY};
+    float base = y + SM_Len(9.0f) + SM_Ascent(FONT_SANS, 15);
+    float by = y + SM_Len(36.0f);
+    float bx = x + SM_Len(8.0f);
+    const char* state = ST_OverlayState();
+    int k;
+
+    if (SM_TextInside(base, 15, clip)) {
+        SM_Text(MIN(bx, x + ST_ControlW(i) - SM_Advance(FONT_SANS, 15, state, -1)), base, FONT_SANS, 15, smText, state, -1, qfalse);
+    }
+    for (k = 0; k < 2; k++) {
+        float w = SM_WebButtonWidth(labels[k]);
+
+        SM_WebButton(bx, by, w, labels[k], qfalse, SM_Over(hits[k], i), clip);
+        SM_Hit(bx, by, w, SM_WEB_BUTTON_H, hits[k], i, clip);
+        bx += w + SM_Len(8.0f);
+    }
 }
 
 static void ST_DrawRange(int i, float x, float y, const smRect_t* clip) {
@@ -1314,53 +1397,91 @@ static const char* const stCrosshairCvars[CHV_COUNT] = {
     "cg_crosshairVerticalLength", "cg_crosshairOuterVertical", "cg_crosshairOuterVerticalLength",
 };
 
-static void ST_CrosshairValues(float* v) {
-    int i;
-
-    for (i = 0; i < CHV_COUNT; i++) {
-        v[i] = trap_Cvar_VariableValue(stCrosshairCvars[i]);
+static void ST_CrosshairColor(int index, float brightness, vec4_t color) {
+    if (index < 1 || index > 26) {
+        index = 25;
     }
-}
-
-static void ST_CrosshairPaletteColor(vec4_t color) {
-    const vec4_t* palette = UI_CrosshairPalette();
-    int index = (int)trap_Cvar_VariableValue("cg_crosshairColor") - 1;
-
-    if (index < 0 || index > 25) {
-        index = 24;
-    }
-    Vector4Copy(palette[index], color);
-    VectorScale(color, trap_Cvar_VariableValue("cg_crosshairBrightness"), color);
+    Vector4Copy(UI_CrosshairPalette()[index - 1], color);
+    VectorScale(color, brightness, color);
     color[3] = 1.0f;
 }
 
-static void ST_CrosshairFillColor(vec4_t color) {
+static void ST_CrosshairNow(stCrosshair_t* c) {
+    float brightness = trap_Cvar_VariableValue("cg_crosshairBrightness");
     char text[64];
-    float rgb[3];
+    int i;
 
-    if (trap_Cvar_VariableValue("cg_crosshairUseRGB") != 0.0f) {
-        trap_Cvar_VariableStringBuffer("cg_crosshairRGB", text, sizeof(text));
-        CH_ParseRGB(text, rgb);
-        color[0] = rgb[0];
-        color[1] = rgb[1];
-        color[2] = rgb[2];
-        color[3] = 1.0f;
-        VectorScale(color, trap_Cvar_VariableValue("cg_crosshairBrightness"), color);
-        color[3] = 1.0f;
-        return;
+    for (i = 0; i < CHV_COUNT; i++) {
+        c->v[i] = trap_Cvar_VariableValue(stCrosshairCvars[i]);
     }
-    ST_CrosshairPaletteColor(color);
+    c->custom = (qboolean)((int)c->v[CHV_STYLE] == CH_STYLE_CUSTOM);
+    c->shader = (int)trap_Cvar_VariableValue("cg_drawCrosshair");
+    c->size = trap_Cvar_VariableValue("cg_crosshairSize");
+    ST_CrosshairColor((int)trap_Cvar_VariableValue("cg_crosshairColor"), brightness, c->color);
+    if (c->custom && c->v[CHV_USE_RGB] != 0.0f) {
+        trap_Cvar_VariableStringBuffer("cg_crosshairRGB", text, sizeof(text));
+        CH_ParseRGB(text, c->color);
+        VectorScale(c->color, brightness, c->color);
+    }
+    trap_Cvar_VariableStringBuffer("cg_crosshairOutlineRGB", text, sizeof(text));
+    CH_ParseRGB(text, c->outline);
 }
 
-static void ST_CrosshairBuild(float baseScale, float cx, float cy, chGeometry_t* geo, chStyle_t* style) {
-    float v[CHV_COUNT];
-    char text[64];
+static qboolean ST_CrosshairFromCode(const char* code, stCrosshair_t* c) {
+    unsigned int raw[XC_NUM_FIELDS], rgb = 0;
+    int idx[XH_NUM_FIELDS];
+    float brightness = 1.0f;
+    int color = 25, i, k;
 
-    ST_CrosshairValues(v);
-    CH_StyleFromValues(v, style);
-    trap_Cvar_VariableStringBuffer("cg_crosshairOutlineRGB", text, sizeof(text));
-    CH_ParseRGB(text, style->outlineColor);
-    CH_BuildPixels(style, baseScale * CH_Clamp(v[CHV_SCALE], 0.05f, 8.0f), cx, cy, geo);
+    memset(c, 0, sizeof(*c));
+    c->custom = XC_Unpack(code, raw);
+    if (!c->custom && !XH_Decode(code, idx)) {
+        return qfalse;
+    }
+    for (i = 0; !c->custom && i < XH_NUM_FIELDS; i++) {
+        float value = (float)(idx[i] + xhFields[i].min) / xhFields[i].scale;
+
+        if (!Q_stricmp(xhFields[i].name, "cg_drawCrosshair")) {
+            c->shader = (int)value;
+        } else if (!Q_stricmp(xhFields[i].name, "cg_crosshairSize")) {
+            c->size = value;
+        } else if (!Q_stricmp(xhFields[i].name, "cg_crosshairColor")) {
+            color = (int)value;
+        } else if (!Q_stricmp(xhFields[i].name, "cg_crosshairBrightness")) {
+            brightness = value;
+        }
+    }
+    for (i = 0; c->custom && i < XC_NUM_FIELDS; i++) {
+        float value = (float)raw[i] / xcFields[i].scale;
+
+        for (k = 0; k < CHV_COUNT; k++) {
+            if (!Q_stricmp(xcFields[i].name, stCrosshairCvars[k])) {
+                c->v[k] = value;
+            }
+        }
+        if (!Q_stricmp(xcFields[i].name, "cg_crosshairRGB")) {
+            rgb = raw[i];
+        } else if (!Q_stricmp(xcFields[i].name, "cg_crosshairOutlineRGB")) {
+            CH_ParseRGB(va("0x%06XFF", raw[i]), c->outline);
+        } else if (!Q_stricmp(xcFields[i].name, "cg_crosshairColor")) {
+            color = (int)value;
+        } else if (!Q_stricmp(xcFields[i].name, "cg_crosshairBrightness")) {
+            brightness = value;
+        }
+    }
+    ST_CrosshairColor(color, brightness, c->color);
+    if (c->custom && c->v[CHV_USE_RGB] != 0.0f) {
+        CH_ParseRGB(va("0x%06XFF", rgb), c->color);
+        VectorScale(c->color, brightness, c->color);
+    }
+    return qtrue;
+}
+
+static void ST_CrosshairBuild(const stCrosshair_t* c, float baseScale, float cx, float cy, chGeometry_t* geo,
+                              chStyle_t* style) {
+    CH_StyleFromValues(c->v, style);
+    VectorCopy(c->outline, style->outlineColor);
+    CH_BuildPixels(style, baseScale * CH_Clamp(c->v[CHV_SCALE], 0.05f, 8.0f), cx, cy, geo);
 }
 
 static qboolean ST_CrosshairPassColor(int pass, const chStyle_t* style, const vec4_t base, vec4_t out) {
@@ -1390,49 +1511,78 @@ static qboolean ST_CrosshairPassColor(int pass, const chStyle_t* style, const ve
     return alpha > 0.0f;
 }
 
-void UI_CustomCrosshair_DrawSM(float cx, float cy, float zoom, const float* clip) {
+static float ST_CrosshairFit(const chGeometry_t* geo, float px, float py, float room, float zoom) {
+    float reach = 1.0f;
+    int pass, i;
+
+    for (pass = 0; pass < CH_NUM_PASSES; pass++) {
+        for (i = 0; i < geo->count[pass]; i++) {
+            const float* r = geo->rect[pass][i];
+
+            reach = MAX(reach, MAX(fabsf(r[0] - px), fabsf(r[0] + r[2] - px)));
+            reach = MAX(reach, MAX(fabsf(r[1] - py), fabsf(r[1] + r[3] - py)));
+        }
+    }
+    return MIN(zoom, room * smScale / reach);
+}
+
+static void ST_DrawCrosshairLook(const stCrosshair_t* c, float cx, float cy, float zoom, float room,
+                                 const smRect_t* clip) {
     static chGeometry_t geo;
     chStyle_t style;
-    vec4_t base, color;
-    smRect_t clipRect;
+    vec4_t color;
     float px = (float)floor(cx * smScale), py = (float)floor(smTop + cy * smScale);
     int pass, i;
 
-    ST_CrosshairBuild((float)uiInfo.uiDC.glconfig.vidWidth / CH_REFERENCE_WIDTH, px + 0.5f, py + 0.5f, &geo, &style);
+    if (!c->custom) {
+        float size = c->size * ((float)uiInfo.uiDC.glconfig.vidWidth / 640.0f) / smScale * zoom;
+
+        if (room > 0.0f) {
+            size = MIN(size, 2.0f * room);
+        }
+        if (c->shader > 0 && c->shader % NUM_CROSSHAIRS != 0 && size > 0.0f) {
+            trap_R_SetColor(c->color);
+            SM_Pic(cx - size * 0.5f, cy - size * 0.5f, size, size,
+                   uiInfo.uiDC.Assets.crosshairShader[c->shader % NUM_CROSSHAIRS], clip);
+            trap_R_SetColor(NULL);
+        }
+        return;
+    }
+    ST_CrosshairBuild(c, (float)uiInfo.uiDC.glconfig.vidWidth / CH_REFERENCE_WIDTH, px + 0.5f, py + 0.5f, &geo,
+                      &style);
     if (style.shape <= CH_SHAPE_NONE) {
         return;
     }
-    ST_CrosshairFillColor(base);
-    if (clip) {
-        clipRect = SM_R(clip[0], clip[1], clip[2], clip[3]);
+    if (room > 0.0f) {
+        zoom = ST_CrosshairFit(&geo, px, py, room, zoom);
     }
     for (pass = 0; pass < CH_NUM_PASSES; pass++) {
-        if (!geo.count[pass] || !ST_CrosshairPassColor(pass, &style, base, color)) {
+        if (!geo.count[pass] || !ST_CrosshairPassColor(pass, &style, c->color, color)) {
             continue;
         }
         for (i = 0; i < geo.count[pass]; i++) {
             const float* r = geo.rect[pass][i];
             float x = px + (r[0] - px) * zoom, y = py + (r[1] - py) * zoom;
 
-            SM_Fill(x / smScale, (y - smTop) / smScale, r[2] * zoom / smScale, r[3] * zoom / smScale, color,
-                    clip ? &clipRect : NULL);
+            SM_Fill(x / smScale, (y - smTop) / smScale, r[2] * zoom / smScale, r[3] * zoom / smScale, color, clip);
         }
     }
 }
 
 void UI_CustomCrosshair_DrawPx(float cx, float cy, float unitScale) {
     static chGeometry_t geo;
+    stCrosshair_t c;
     chStyle_t style;
-    vec4_t base, color;
+    vec4_t color;
     int pass, i;
 
-    ST_CrosshairBuild(unitScale, cx, cy, &geo, &style);
+    ST_CrosshairNow(&c);
+    ST_CrosshairBuild(&c, unitScale, cx, cy, &geo, &style);
     if (style.shape <= CH_SHAPE_NONE) {
         return;
     }
-    ST_CrosshairFillColor(base);
     for (pass = 0; pass < CH_NUM_PASSES; pass++) {
-        if (!geo.count[pass] || !ST_CrosshairPassColor(pass, &style, base, color)) {
+        if (!geo.count[pass] || !ST_CrosshairPassColor(pass, &style, c.color, color)) {
             continue;
         }
         trap_R_SetColor(color);
@@ -1448,40 +1598,206 @@ void UI_CustomCrosshair_DrawPx(float cx, float cy, float unitScale) {
 static void ST_DrawCrosshairBox(const smRect_t* box, float zoom, const smRect_t* clip) {
     float cx = box->x + box->w * 0.5f, cy = box->y + box->h * 0.5f;
     float labelLine = SM_LineHeight(10.0f, 1.2f), labelBase;
+    stCrosshair_t c;
     char label[64];
-    int style = (int)trap_Cvar_VariableValue("cg_crosshairStyle");
 
     SM_Fill(box->x, box->y, box->w, box->h, stCrosshairBacks[st.crosshairBack], clip);
     SM_Border(box->x, box->y, box->w, box->h, SM_LenBorder(1.0f), strBorder, clip);
 
-    if (style == CH_STYLE_CUSTOM) {
-        float clipf[4];
+    ST_CrosshairNow(&c);
+    ST_DrawCrosshairLook(&c, cx, cy, zoom, 0.0f, c.custom ? box : clip);
 
-        clipf[0] = box->x;
-        clipf[1] = box->y;
-        clipf[2] = box->w;
-        clipf[3] = box->h;
-        UI_CustomCrosshair_DrawSM(cx, cy, zoom, clipf);
-    } else {
-        int n = (int)trap_Cvar_VariableValue("cg_drawCrosshair");
-        float size = trap_Cvar_VariableValue("cg_crosshairSize") * ((float)uiInfo.uiDC.glconfig.vidWidth / 640.0f) /
-                     smScale * zoom;
-        vec4_t color;
-
-        if (n > 0 && n % NUM_CROSSHAIRS != 0 && size > 0.0f) {
-            ST_CrosshairPaletteColor(color);
-            trap_R_SetColor(color);
-            SM_Pic(cx - size * 0.5f, cy - size * 0.5f, size, size, uiInfo.uiDC.Assets.crosshairShader[n % NUM_CROSSHAIRS],
-                   clip);
-            trap_R_SetColor(NULL);
-        }
-    }
-
-    Com_sprintf(label, sizeof(label), "%s %s", style == CH_STYLE_CUSTOM ? "CUSTOM" : "CLASSIC",
-                zoom > 1.0f ? "4X" : "1:1");
+    Com_sprintf(label, sizeof(label), "%s %s", c.custom ? "CUSTOM" : "CLASSIC", zoom > 1.0f ? "4X" : "1:1");
     labelBase = SM_Baseline(FONT_SANS, 10, box->y + SM_Len(5.0f), labelLine);
     if (SM_TextInside(labelBase, 10, clip)) {
         SM_Label(box->x + SM_Len(8.0f), labelBase, 10, st.crosshairBack ? colorBlack : smSubtle, label, 1.2f);
+    }
+}
+
+static int ST_MineRow(void) {
+    int i;
+
+    for (i = 0; i < ST_NUM_CVARS && stCvars[i].widget != ST_CROSSHAIRS; i++) {
+    }
+    return i;
+}
+
+static void ST_ReadMine(void) {
+    char text[XS_TEXT], now[XS_CODE];
+    char* name = st.values[ST_MineRow()];
+    fileHandle_t f;
+    int len = trap_FS_FOpenFile(XS_FILE, &f, FS_READ);
+    int i;
+
+    st.mineCount = 0;
+    if (f) {
+        len = CH_Round(CH_Clamp((float)len, 0.0f, (float)sizeof(text) - 1));
+        trap_FS_Read(text, len, f);
+        trap_FS_FCloseFile(f);
+        text[len] = '\0';
+        st.mineCount = XS_Parse(text, st.mine);
+    }
+    trap_Cvar_VariableStringBuffer("cl_crosshairCode", now, sizeof(now));
+    st.minePick = name[0] ? XS_Find(st.mine, st.mineCount, name) : -1;
+    for (i = 0; i < st.mineCount; i++) {
+        ST_CrosshairFromCode(st.mine[i].code, &st.mineLook[i]);
+        if (!name[0] && !Q_stricmp(st.mine[i].code, now)) {
+            st.minePick = i;
+            Q_strncpyz(name, st.mine[i].name, sizeof(st.values[0]));
+        }
+    }
+}
+
+static void ST_WriteMine(void) {
+    char text[XS_TEXT];
+    fileHandle_t f;
+    int len = XS_Print(st.mine, st.mineCount, text);
+
+    trap_FS_FOpenFile(XS_FILE, &f, FS_WRITE);
+    if (f) {
+        trap_FS_Write(text, len, f);
+        trap_FS_FCloseFile(f);
+    }
+    ST_ReadMine();
+}
+
+static void ST_ForgetMine(void) {
+    st.minePick = -1;
+    st.values[ST_MineRow()][0] = '\0';
+}
+
+static void ST_PickMine(int k) {
+    st.minePick = k;
+    Q_strncpyz(st.values[ST_MineRow()], st.mine[k].name, sizeof(st.values[0]));
+    trap_Cmd_ExecuteText(EXEC_APPEND, va("crosshair_apply %s\n", st.mine[k].code));
+}
+
+static void ST_SaveMine(void) {
+    char* field = st.values[ST_MineRow()];
+    char name[XS_NAME];
+    int n = 1;
+
+    XS_CleanName(field, name);
+    if (!name[0]) {
+        do {
+            Com_sprintf(name, sizeof(name), "Crosshair %i", n++);
+        } while (XS_Find(st.mine, st.mineCount, name) >= 0);
+    }
+    Q_strncpyz(field, name, sizeof(st.values[0]));
+    trap_Cmd_ExecuteText(EXEC_APPEND, va("crosshair_save \"%s\"\n", name));
+    st.mineWait = 3;
+}
+
+static qboolean ST_CanRenameMine(void) {
+    char name[XS_NAME];
+
+    XS_CleanName(st.values[ST_MineRow()], name);
+    return (qboolean)(st.minePick >= 0 && name[0] && XS_Find(st.mine, st.mineCount, name) < 0);
+}
+
+static void ST_RenameMine(void) {
+    char* field = st.values[ST_MineRow()];
+
+    if (!ST_CanRenameMine()) {
+        return;
+    }
+    XS_CleanName(field, st.mine[st.minePick].name);
+    Q_strncpyz(field, st.mine[st.minePick].name, sizeof(st.values[0]));
+    ST_WriteMine();
+}
+
+static void ST_DeleteMine(void) {
+    int k = st.minePick;
+
+    if (k < 0) {
+        return;
+    }
+    memmove(&st.mine[k], &st.mine[k + 1], (--st.mineCount - k) * sizeof(st.mine[0]));
+    ST_ForgetMine();
+    ST_WriteMine();
+}
+
+static int ST_MinePerRow(float w) {
+    return MAX(1, (int)((w - ST_MINE_PAD) / (ST_MINE_TILE + ST_MINE_GAP)));
+}
+
+static float ST_MineHeight(float w) {
+    int rows = (st.mineCount + ST_MinePerRow(w) - 1) / ST_MinePerRow(w);
+
+    return 2.0f * ST_MINE_PAD + ST_InputHeight() +
+           (rows ? rows * (ST_MINE_TILE + ST_MINE_NAME + ST_MINE_GAP) : STR_TEXT_LINE + ST_MINE_GAP);
+}
+
+static void ST_DrawMine(int i, float y, const smRect_t* clip) {
+    static const char* const labels[3] = {"Save", "Rename", "Delete"};
+    static const int hits[3] = {ST_HIT_MINESAVE, ST_HIT_MINERENAME, ST_HIT_MINEDELETE};
+    float x = stLayout[i].x + ST_MINE_PAD, w = stLayout[i].w - 2.0f * ST_MINE_PAD;
+    int perRow = ST_MinePerRow(stLayout[i].w);
+    float step = perRow > 1 ? (w - perRow * ST_MINE_TILE) / (perRow - 1) + ST_MINE_TILE : 0.0f;
+    float base, bx, by;
+    char now[XS_CODE];
+    int k;
+
+    SM_Fill(stLayout[i].x, y, stLayout[i].w, stLayout[i].h, strRowEven, clip);
+    y += ST_MINE_PAD;
+    trap_Cvar_VariableStringBuffer("cl_crosshairCode", now, sizeof(now));
+    for (k = 0; k < st.mineCount; k++) {
+        smRect_t tile = SM_R(x + (k % perRow) * step, y + (k / perRow) * (ST_MINE_TILE + ST_MINE_NAME + ST_MINE_GAP),
+                             ST_MINE_TILE, ST_MINE_TILE);
+        smRect_t vis = tile;
+        const char* name = va("%s%s", st.mine[k].name, k == st.minePick && Q_stricmp(st.mine[k].code, now) ? " *" : "");
+        int fit = SM_Fit(FONT_SANS, 13, name, step ? step - SM_Len(6.0f) : w);
+        qboolean over = SM_Over(ST_HIT_MINE, k);
+
+        if (SM_Clip(&vis, clip)) {
+            SM_Fill(tile.x, tile.y, tile.w, tile.h, stCrosshairBacks[st.crosshairBack], clip);
+            ST_DrawCrosshairLook(&st.mineLook[k], tile.x + tile.w * 0.5f, tile.y + tile.h * 0.5f, 2.0f,
+                                 tile.w * 0.5f - SM_Len(8.0f), &vis);
+            SM_Border(tile.x, tile.y, tile.w, tile.h, SM_LenBorder(k == st.minePick ? 2.0f : 1.0f),
+                      k == st.minePick ? strYellow : over ? smText : strBorder, clip);
+        }
+        base = SM_Baseline(FONT_SANS, 13, tile.y + tile.h, ST_MINE_NAME);
+        if (SM_TextInside(base, 13, clip)) {
+            SM_Text(tile.x + SM_Center(tile.w, SM_Advance(FONT_SANS, 13, name, fit)), base, FONT_SANS, 13,
+                    k == st.minePick || over ? smText : strOption, name, fit, qfalse);
+        }
+        SM_Hit(tile.x, tile.y, tile.w, tile.h + ST_MINE_NAME, ST_HIT_MINE, k, clip);
+    }
+    if (!st.mineCount) {
+        base = SM_Baseline(FONT_SANS, 15, y, STR_TEXT_LINE);
+        if (SM_TextInside(base, 15, clip)) {
+            SM_Text(x, base, FONT_SANS, 15, strOption,
+                    "Name and save your current crosshair. Click a saved crosshair to switch to it.", -1,
+                    qfalse);
+        }
+    }
+
+    by = y - ST_MINE_PAD + stLayout[i].h - ST_MINE_PAD - ST_InputHeight();
+    ST_DrawInput(i, x, by, clip);
+    if (!st.values[i][0] && st.edit != i) {
+        base = by + SM_LenBorder(1.0f) + SM_Len(8.0f) + SM_Ascent(FONT_SANS, 15);
+        if (SM_TextInside(base, 15, clip)) {
+            SM_Text(x + SM_Len(10.0f), base, FONT_SANS, 15, strOff, "Name", -1, qfalse);
+        }
+    }
+    bx = x + ST_ControlW(i) + ST_MINE_GAP;
+    by += SM_Center(ST_InputHeight(), SM_WEB_BUTTON_H);
+    for (k = 0; k < 3; k++) {
+        float bw = SM_WebButtonWidth(labels[k]);
+        qboolean off = k == 1 ? !ST_CanRenameMine() : (qboolean)(k == 2 && st.minePick < 0);
+
+        SM_WebButton(bx, by, bw, labels[k], off, SM_Over(hits[k], 0), clip);
+        if (!off) {
+            SM_Hit(bx, by, bw, SM_WEB_BUTTON_H, hits[k], 0, clip);
+        }
+        bx += bw + SM_Len(8.0f);
+    }
+    base = SM_Baseline(FONT_SANS, 13, by, SM_WEB_BUTTON_H);
+    if (SM_TextInside(base, 13, clip)) {
+        const char* note = "Use bind F5 crosshair_next to cycle through saved crosshairs with F5.";
+
+        bx += SM_Len(8.0f);
+        SM_Text(bx, base, FONT_SANS, 13, strOption, note, SM_Fit(FONT_SANS, 13, note, x + w - bx), qfalse);
     }
 }
 
@@ -2240,9 +2556,13 @@ static void ST_DrawRow(int i, float y, const smRect_t* clip) {
         ST_DrawBind(i, y, clip);
         return;
     }
+    if (cv->widget == ST_CROSSHAIRS) {
+        ST_DrawMine(i, y, clip);
+        return;
+    }
     hovered = SM_In(&row, smMX, smMY) && SM_In(clip, smMX, smMY) && st.select < 0 && st.rgb < 0 &&
               st.model < 0 && st.drag < 0 && st.previewDrag < 0;
-    if (hovered && cv->tip && cv->tip[0]) {
+    if (hovered && ((cv->tip && cv->tip[0]) || ST_SetAtStartup(i))) {
         stTipRow = i;
         stTipX = x;
         stTipY = y;
@@ -2255,7 +2575,7 @@ static void ST_DrawRow(int i, float y, const smRect_t* clip) {
         float tw = cx - x - STR_ROW_PAD - 10;
 
         SM_Text(x + STR_ROW_PAD, base, FONT_SANS, 15, smText, cv->title, SM_Fit(FONT_SANS, 15, cv->title, tw), qfalse);
-        if (hovered && cv->widget != ST_CODE) {
+        if (hovered && cv->widget != ST_CODE && cv->widget != ST_OVERLAYS) {
             float after = x + STR_ROW_PAD + SM_Advance(FONT_SANS, 15, va("%s ", cv->title), -1);
 
             SM_Text(after, base, FONT_SANS, 15, SM_Over(ST_HIT_RESET, i) ? strLinkHover : strLink, "(Reset)", -1,
@@ -2294,6 +2614,9 @@ static void ST_DrawRow(int i, float y, const smRect_t* clip) {
             break;
         case ST_CODE:
             ST_DrawCode(i, cx, y + STR_ROW_PAD, clip);
+            break;
+        case ST_OVERLAYS:
+            ST_DrawOverlays(i, cx, y + STR_ROW_PAD, clip);
             break;
         default:
             break;
@@ -2375,12 +2698,28 @@ static void ST_DrawAction(float y, float sectionTop, const smRect_t* clip) {
     SM_Hit(x, y, bw, SM_WEB_BUTTON_H, ST_HIT_ACTION, 0, clip);
 }
 
-static void ST_DrawTip(void) {
+static float ST_TipText(const char* text, const vec4_t color, float x, float y, float w, qboolean draw) {
     int starts[SM_MAX_LINES], lens[SM_MAX_LINES];
     int lines, k;
+
+    if (!text || !text[0]) {
+        return 0;
+    }
+    lines = SM_Wrap(FONT_SANS, 15, text, w, starts, lens);
+    for (k = 0; draw && k < lines; k++) {
+        float tb = SM_Baseline(FONT_SANS, 15, y + k * STR_TEXT_LINE, STR_TEXT_LINE);
+
+        SM_TextRaw(x, tb, FONT_SANS, 15, color, text + starts[k], lens[k], qfalse);
+    }
+    return lines * STR_TEXT_LINE;
+}
+
+static void ST_DrawTip(void) {
+    static const char startup[] = "Your autoexec.cfg or launch options set this value every time the game starts.";
     float pad = SM_Len(10.0f), edge = SM_LenBorder(1.0f);
     float x, y, w, h;
     const char* tip;
+    const char* note;
 
     if (stTipRow != stTipShownRow) {
         stTipShownRow = stTipRow;
@@ -2390,12 +2729,13 @@ static void ST_DrawTip(void) {
         return;
     }
     tip = stCvars[stTipRow].tip;
+    note = ST_SetAtStartup(stTipRow) ? startup : NULL;
     w = stTipW;
-    lines = SM_Wrap(FONT_SANS, 15, tip, w - 2 * pad, starts, lens);
-    if (lines <= 0) {
+    h = ST_TipText(tip, smText, 0, 0, w - 2 * pad, qfalse) + ST_TipText(note, strYellow, 0, 0, w - 2 * pad, qfalse);
+    if (h <= 0) {
         return;
     }
-    h = lines * STR_TEXT_LINE + 2 * pad;
+    h += 2 * pad;
     x = stTipX;
     y = stTipY + stTipRowH + edge;
     if (y + h > smBottom - 10) {
@@ -2403,11 +2743,9 @@ static void ST_DrawTip(void) {
     }
     SM_Fill(x - edge, y - edge, w + 2 * edge, h + 2 * edge, strSelectHover, NULL);
     SM_Fill(x, y, w, h, strDialog, NULL);
-    for (k = 0; k < lines; k++) {
-        float tb = SM_Baseline(FONT_SANS, 15, y + pad + k * STR_TEXT_LINE, STR_TEXT_LINE);
-
-        SM_TextRaw(x + pad, tb, FONT_SANS, 15, smText, tip + starts[k], lens[k], qfalse);
-    }
+    y += pad;
+    y += ST_TipText(tip, smText, x + pad, y, w - 2 * pad, qtrue);
+    ST_TipText(note, strYellow, x + pad, y, w - 2 * pad, qtrue);
 }
 
 static void ST_DrawPage(void) {
@@ -2812,6 +3150,27 @@ static void ST_Click(void) {
             break;
         case ST_HIT_CODEPASTE:
             trap_Cmd_ExecuteText(EXEC_APPEND, "crosshair_apply\n");
+            ST_ForgetMine();
+            break;
+        case ST_HIT_OVERLAYOPEN:
+            trap_Cvar_Set("cl_streamerMode", "1");
+            ST_ReadAll();
+            trap_Sys_OpenURL(ST_OverlayLink());
+            break;
+        case ST_HIT_OVERLAYCOPY:
+            trap_SetClipboardData(ST_OverlayLink());
+            break;
+        case ST_HIT_MINE:
+            ST_PickMine(index);
+            break;
+        case ST_HIT_MINESAVE:
+            ST_SaveMine();
+            break;
+        case ST_HIT_MINERENAME:
+            ST_RenameMine();
+            break;
+        case ST_HIT_MINEDELETE:
+            ST_DeleteMine();
             break;
         case ST_HIT_RANGE:
             st.drag = index;
@@ -3100,6 +3459,9 @@ static qboolean ST_EditKey(int key) {
         case K_KP_ENTER:
         case K_ESCAPE:
             ST_Set(st.edit, buffer);
+            if (stCvars[st.edit].widget == ST_CROSSHAIRS && key != K_ESCAPE) {
+                ST_SaveMine();
+            }
             st.edit = -1;
             return qtrue;
         default:
@@ -3136,6 +3498,8 @@ void UI_Settings_Open(void) {
     st.scrollDrag = qfalse;
     ST_BuildAudioDevices();
     ST_ReadAll();
+    ST_ForgetMine();
+    ST_ReadMine();
 
     if (!st.fromIngame) {
         menu = Menus_FindByName("settings");
@@ -3202,6 +3566,10 @@ void UI_Settings_Paint(void) {
     }
     if (st.edit < 0 && st.binding < 0 && st.drag < 0 && st.rgbDrag < 0) {
         ST_ReadAll();
+    }
+
+    if (st.mineWait > 0 && --st.mineWait == 0) {
+        ST_ReadMine();
     }
 
     ST_DrawPage();
@@ -3289,7 +3657,9 @@ void UI_Settings_Close(void) {
     Menus_CloseByName("settings");
     Menus_CloseByName("settings_ingame");
     st.fromIngame = qfalse;
-    if (fromIngame) {
+    if (fromIngame && trap_Cvar_VariableValue("cl_demoLength") > 0) {
+        _UI_SetActiveMenu(UIMENU_NONE);
+    } else if (fromIngame) {
         Menus_ActivateByName("ingame");
         Menus_ActivateByName("ingame_about");
     } else {

@@ -21,6 +21,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 #include "tr_local.h"
 #include "../renderercommon/tr_image_blur.h"
+#include "../renderercommon/tr_image_edge.h"
+#include "../renderercommon/tr_image_icon.h"
 
 static byte			 s_intensitytable[256];
 static unsigned char s_gammatable[256];
@@ -90,7 +92,7 @@ void GL_TextureMode( const char *string ) {
 	gl_filter_max = mode->maximize;
 
 #ifdef USE_VULKAN
-	if ( gl_filter_min == vk.samplers.filter_min && gl_filter_max == vk.samplers.filter_max ) {
+	if ( gl_filter_min == vk.samplers.filter_min && gl_filter_max == vk.samplers.filter_max && r_textureSharpness->value == vk.samplers.sharpness ) {
 		return;
 	}
 	vk_wait_idle();
@@ -98,6 +100,7 @@ void GL_TextureMode( const char *string ) {
 
 	vk.samplers.filter_min = gl_filter_min;
 	vk.samplers.filter_max = gl_filter_max;
+	vk.samplers.sharpness = r_textureSharpness->value;
 	vk_update_attachment_descriptors();
 	for ( i = 0; i < tr.numImages; i++ ) {
 		img = tr.images[i];
@@ -1171,7 +1174,7 @@ typedef struct {
 	int				fileLen;
 	byte			*pixels;
 	int				width, height;
-	volatile int	state;
+	Q_ATOMIC int	state;
 } prefetchEntry_t;
 
 static prefetchEntry_t	r_prefetch[R_PREFETCH_MAX];
@@ -1589,7 +1592,7 @@ image_t	*R_FindImageFile( const char *name, imgFlags_t flags )
 {
 	image_t	*image;
 	const char *localName;
-	const char *blur;
+	const char *blur, *grey;
 	char	strippedName[ MAX_QPATH ];
 	char	baseName[ MAX_QPATH ];
 	int		width, height;
@@ -1626,11 +1629,12 @@ image_t	*R_FindImageFile( const char *name, imgFlags_t flags )
 	}
 
 	blur = strstr( name, "@blur" );
+	grey = strstr( name, "@grey" );
 	{
 		int64_t start = ri.Microseconds();
 
-		if ( blur ) {
-			Q_strncpyz( baseName, name, MIN( (int)sizeof( baseName ), (int)( blur - name ) + 1 ) );
+		if ( blur || grey ) {
+			Q_strncpyz( baseName, name, MIN( (int)sizeof( baseName ), (int)( ( blur ? blur : grey ) - name ) + 1 ) );
 			localName = R_LoadImage( baseName, &pic, &width, &height );
 		} else if ( !R_PrefetchTake( name, &pic, &width, &height, &localName ) && !R_SideTake( name, &pic, &width, &height, &localName ) ) {
 			localName = R_LoadImage( name, &pic, &width, &height );
@@ -1643,6 +1647,16 @@ image_t	*R_FindImageFile( const char *name, imgFlags_t flags )
 	if ( blur ) {
 		R_BlurImage( pic, &width, &height );
 		r_lastImageName[0] = '\0';
+	}
+	if ( grey ) {
+		R_GreyImage( pic, width, height );
+		r_lastImageName[0] = '\0';
+	}
+	if ( !Q_stricmpn( name, "gfx/2d/crosshair11", 18 ) ) {
+		R_SpreadEdgeColor( pic, width, height );
+	}
+	if ( r_hdIcons->integer && !blur && R_IsIcon( name ) && R_SharpenIcon( &pic, &width, &height ) ) {
+		flags = ( flags & ~IMGFLAG_PICMIP ) | IMGFLAG_UI | IMGFLAG_MIPMAP | IMGFLAG_NOSCALE | IMGFLAG_NO_COMPRESSION;
 	}
 	R_PrefetchRecord();
 	r_imageCount++;
@@ -2169,7 +2183,7 @@ qhandle_t RE_RegisterSkin( const char *name ) {
 	Q_strncpyz( skin->name, name, sizeof( skin->name ) );
 	skin->numSurfaces = 0;
 
-	if ( strcmp( name + strlen( name ) - 5, ".skin" ) ) {
+	if ( strlen( name ) < 5 || strcmp( name + strlen( name ) - 5, ".skin" ) ) {
 		skin->numSurfaces = 1;
 		skin->surfaces = ri.Hunk_Alloc( sizeof( skinSurface_t ), h_low );
 		skin->surfaces[0].shader = R_FindShader( name, LIGHTMAP_NONE, qtrue );

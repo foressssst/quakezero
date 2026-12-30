@@ -252,6 +252,8 @@ static qboolean R_BloomBuildRects( uint32_t list, qboolean dirty ) {
 static qboolean R_BloomScanTiles( const void *data ) {
 	const stretchPicCommand_t *pic;
 	const drawTris2DCommand_t *tris;
+	const drawQuads2DCommand_t *quads;
+	const quad2D_t *quad;
 	const polyVert_t *vert;
 	const drawSurfsCommand_t *surfs;
 	float x0, y0, x1, y1;
@@ -294,6 +296,17 @@ static qboolean R_BloomScanTiles( const void *data ) {
 			}
 			R_BloomMarkTiles( pic->x, pic->y, pic->w, pic->h );
 			data = pic + 1;
+			break;
+		case RC_DRAW_QUADS_2D:
+			quads = (const drawQuads2DCommand_t *)data;
+			quad = (const quad2D_t *)( quads + 1 );
+			if ( quads->shader->numDeforms ) {
+				return qfalse;
+			}
+			for ( i = 0; i < quads->numQuads; i++, quad++ ) {
+				R_BloomMarkTiles( quad->x0, quad->y0, quad->x1 - quad->x0, quad->y1 - quad->y0 );
+			}
+			data = quad;
 			break;
 		case RC_DRAW_TRIS_2D:
 			tris = (const drawTris2DCommand_t *)data;

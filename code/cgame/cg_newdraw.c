@@ -617,6 +617,40 @@ static void CG_DrawPlaceTeamLine(rectDef_t* rect, float scale, vec4_t color, int
                 textStyle);
 }
 
+qboolean CG_ScoreGap(int* gap) {
+    int mine, other;
+
+    if (!cg.snap || (cgs.gametype != GT_FFA && cgs.gametype != GT_DUEL) || cgs.scores1 == SCORE_NOT_PRESENT ||
+        cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR) {
+        return qfalse;
+    }
+    mine = cg.snap->ps.persistant[PERS_SCORE];
+    other = mine >= cgs.scores1 ? cgs.scores2 : cgs.scores1;
+    if (other == SCORE_NOT_PRESENT) {
+        return qfalse;
+    }
+    *gap = mine - other;
+    return qtrue;
+}
+
+static void CG_DrawScoreGap(float left, float right, float y, float scale) {
+    static const vec4_t band = {0.0f, 0.0f, 0.0f, 0.45f}, ahead = {0.55f, 1.0f, 0.55f, 1.0f}, behind = {1.0f, 0.6f, 0.55f, 1.0f};
+    float cap, w, h, x;
+    const char* text;
+    int gap;
+
+    if (cg_drawScoreGap.integer != 1 || !CG_ScoreGap(&gap)) {
+        return;
+    }
+    text = va("%+i", gap);
+    cap = CG_DrawTextCapHeight(scale, 0);
+    w = (float)CG_DrawTextWidth(text, scale, 0, 0) + 8.0f;
+    h = cap + 8.0f;
+    x = left + right > 640.0f ? left - w : right;
+    CG_FillRect(x, y - (h + cap) * 0.5f, w, h, band);
+    CG_DrawText(x + 4.0f, y, 0, scale, gap > 0 ? ahead : gap < 0 ? behind : colorWhite, text, 0, 0, 0);
+}
+
 static void CG_DrawFirstPlaceScore(rectDef_t* rect, float scale, vec4_t color, int textStyle) {
     char scoreText[15];
     char teamName[64];
@@ -644,6 +678,9 @@ static void CG_DrawFirstPlaceScore(rectDef_t* rect, float scale, vec4_t color, i
             Q_strncpyz(scoreText, va(" %d", score), sizeof(scoreText));
         }
         CG_DrawPlaceLine(rect, scale, color, textStyle, "1. ", cgs.firstPlaceName, scoreText);
+        if (CG_LocalPlayerLeads() || CG_LocalTiedAndListedFirst()) {
+            CG_DrawScoreGap(rect->x, rect->x + rect->w + 9.0f, rect->y, scale);
+        }
         return;
     }
 
@@ -671,6 +708,7 @@ static void CG_DrawSecondPlaceScore(rectDef_t* rect, float scale, vec4_t color, 
     char teamName[64];
     int score = cgs.scores2;
     int clientNum, rank, place;
+    qboolean mine;
 
     if (score == SCORE_NOT_PRESENT) {
         if (!CG_PlaceIsIndividual()) {
@@ -685,8 +723,8 @@ static void CG_DrawSecondPlaceScore(rectDef_t* rect, float scale, vec4_t color, 
         clientNum = cg.snap->ps.clientNum;
         rank = cg.snap->ps.persistant[PERS_RANK] & ~RANK_TIED_FLAG;
 
-        if (!CG_LocalPlayerLeads() && !CG_LocalTiedAndListedFirst() &&
-            cg.snap->ps.persistant[PERS_TEAM] != TEAM_SPECTATOR) {
+        mine = !CG_LocalPlayerLeads() && !CG_LocalTiedAndListedFirst() && cg.snap->ps.persistant[PERS_TEAM] != TEAM_SPECTATOR;
+        if (mine) {
             Q_strncpyz(name, cgs.clientinfo[clientNum].name, sizeof(name));
             place = rank + 1;
             if (cgs.gametype == GT_RACE) {
@@ -711,6 +749,9 @@ static void CG_DrawSecondPlaceScore(rectDef_t* rect, float scale, vec4_t color, 
             Q_strncpyz(scoreText, va(" %d", score), sizeof(scoreText));
         }
         CG_DrawPlaceLine(rect, scale, color, textStyle, placeText, name, scoreText);
+        if (mine) {
+            CG_DrawScoreGap(rect->x, rect->x + rect->w + 9.0f, rect->y, scale);
+        }
         return;
     }
 
@@ -1974,15 +2015,18 @@ static void CG_DrawFreezeHeader(int team, const rectDef_t *rect, const char *nam
                                 float scale, vec4_t color, int style) {
     vec4_t gold = { 207 / 255.0f, 166 / 255.0f, 64 / 255.0f, color[3] };
     vec4_t ice = { 128 / 255.0f, 173 / 255.0f, 196 / 255.0f, color[3] };
-    int i, scores = 0, thaws = 0;
-    float width, nameX, scoresX;
+    const qboolean damage = (qboolean)(cg_freezeTotals.integer == 2);
+    int i, total = 0, thaws = 0;
+    float width, nameX, totalX;
 
     for (i = 0; i < cg.numScores; i++) {
         const score_t *player = &cg.scores[i];
         if (player->team != team)
             continue;
-        if (player->score != -999 && player->score != -9999)
-            scores += player->score;
+        if (damage)
+            total += player->damageDone;
+        else if (player->score != -999 && player->score != -9999)
+            total += player->score;
         thaws += player->thaws;
     }
 
@@ -1992,10 +2036,10 @@ static void CG_DrawFreezeHeader(int team, const rectDef_t *rect, const char *nam
         width = CG_DrawTextWidth(name, scale, 0, 0);
     }
     nameX = team == TEAM_RED ? rect->x - 189 : rect->x + 189 - width;
-    scoresX = team == TEAM_RED ? rect->x - 79 : rect->x + 25;
+    totalX = team == TEAM_RED ? rect->x - 79 : rect->x + 25;
     CG_DrawText(nameX, rect->y, 0, scale, color, name, 0, 0, style);
-    CG_DrawFreezeTotal(scoresX, rect->y, "SCORES", gold, scores, style);
-    CG_DrawFreezeTotal(scoresX + 54, rect->y, "THAWS", ice, thaws, style);
+    CG_DrawFreezeTotal(totalX, rect->y, damage ? "DAMAGE" : "SCORES", gold, total, style);
+    CG_DrawFreezeTotal(totalX + 54, rect->y, "THAWS", ice, thaws, style);
 }
 
 static void CG_DrawTeamName(int ownerDraw, rectDef_t* rect, float scale, vec4_t color, int textStyle, int align) {
@@ -2032,13 +2076,17 @@ static void CG_DrawTeamName(int ownerDraw, rectDef_t* rect, float scale, vec4_t 
 static float CG_OwnerDrawAlignX(rectDef_t *rect, const char *s, float scale, int align);
 
 static void CG_DrawTeamAvgPing(rectDef_t *rect, float scale, int textStyle, int align, int team) {
-    int i, count = 0, total = 0;
+    int i, ping, count = 0, total = 0;
     const char *s;
     vec4_t c;
 
     for (i = 0; i < cg.numScores; i++) {
         if (cg.scores[i].team == team) {
-            total += cg.scores[i].ping;
+            ping = CG_ScorePing(cg.scores[i].client, cg.scores[i].ping);
+            if (ping == SCORE_PING_UNKNOWN) {
+                continue;
+            }
+            total += ping;
             count++;
         }
     }
@@ -2500,16 +2548,20 @@ static void CG_DrawDuelPlayerPing(rectDef_t *rect, float scale, int textStyle, i
     duelScore_t *ds = &cg.duelScores[idx];
     const char *s;
     vec4_t c;
+    int ping;
     if (!CG_DuelStatShown(ds)) return;
-    if (ds->ping < 41) {
+    ping = CG_ScorePing(ds->clientNum, ds->ping);
+    if (ping == SCORE_PING_UNKNOWN) {
+        c[0] = c[1] = c[2] = 1;
+    } else if (ping < 41) {
         c[0] = 0; c[1] = 1; c[2] = 0;
-    } else if (ds->ping < 81) {
+    } else if (ping < 81) {
         c[0] = 1; c[1] = 1; c[2] = 0;
     } else {
         c[0] = 1; c[1] = 0; c[2] = 0;
     }
     c[3] = 0.8f;
-    s = va("%i", ds->ping);
+    s = CG_PingString(ds->clientNum, ds->ping);
     CG_OwnerDrawText(CG_OwnerDrawAlignX(rect, s, scale, align), rect->y, scale, c, s, 0, 0, textStyle);
 }
 
@@ -3843,6 +3895,10 @@ static void CG_DrawScoreByOwnerDraw(int ownerDraw, rectDef_t *rect, float scale,
 
     x = CG_OwnerDrawAlignX(rect, buf, scale, align);
     CG_OwnerDrawText(x, rect->y, scale, color, buf, 0, 0, textStyle);
+    if (ownerDraw == CG_PLAYER_SCORE) {
+        x = rect->x - (align == ITEM_ALIGN_CENTER ? rect->w * 0.5f : align == ITEM_ALIGN_RIGHT ? rect->w : 0.0f);
+        CG_DrawScoreGap(x - 1.0f, x + rect->w + 1.0f, rect->y, scale);
+    }
 }
 
 static void CG_DrawScoreboardPlayerHead(rectDef_t *rect, int ownerDraw) {

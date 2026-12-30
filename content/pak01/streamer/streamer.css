@@ -1,0 +1,102 @@
+@font-face { font-family: Handel; src: url('/game/fonts/handelgothic.ttf'); }
+@font-face { font-family: Noto; src: url('/game/fonts/notosans-regular.ttf'); }
+
+.overlay {
+  --box: rgb(19 19 19 / .92);
+  --box-2: rgb(37 37 37 / .95);
+  --ink: #f0f0f0;
+  --ink-2: #a6a6a6;
+  --red: #e2453c;
+  --blue: #4a7dff;
+  --own: #f7d100;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  color: var(--ink);
+  font: 20px/1.2 Noto, 'Noto Sans', 'Segoe UI', sans-serif;
+}
+.overlay main { transition: opacity .3s; }
+.overlay main[hidden] { display: block; opacity: 0; }
+.overlay b { font: 400 34px/1 Handel, sans-serif; font-variant-numeric: tabular-nums; }
+.overlay i { font-style: normal; font-size: 15px; color: var(--ink-2); }
+.overlay s, .overlay u { text-decoration: none; }
+.name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.flag { flex: none; width: 28px; height: auto; }
+
+.score { display: flex; justify-content: center; height: 80px; }
+.at-score { width: 900px; }
+.side { display: flex; align-items: center; gap: 14px; flex: 1 1 0; min-width: 0; padding: 0 22px; background: var(--box); font-size: 24px; }
+.side b { flex: none; min-width: 48px; margin-left: auto; text-align: center; font-size: 46px; }
+.side.right { flex-direction: row-reverse; }
+.side.right b { margin: 0 auto 0 0; }
+.side.red { box-shadow: inset 6px 0 var(--red); }
+.side.blue { box-shadow: inset -6px 0 var(--blue); }
+.side:first-child { border-radius: 14px 0 0 14px; }
+.side:last-child { border-radius: 0 14px 14px 0; }
+.clock { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; flex: none; width: 200px; background: var(--box-2); }
+.clock.words b { font-size: 26px; }
+.alive { display: flex; gap: 5px; }
+.alive s { width: 8px; height: 20px; border-radius: 2px; background: rgb(255 255 255 / .16); }
+.red .alive .on { background: var(--red); }
+.blue .alive .on { background: var(--blue); }
+.list .clock { border-radius: 14px 0 0 14px; }
+.list .side { gap: 10px; padding: 0 16px; font-size: 20px; }
+.list .side b { min-width: 0; font-size: 32px; }
+.list .side u { font: 400 20px/1 Handel, sans-serif; color: var(--ink-2); }
+.list .side:nth-child(2) { border-radius: 0; }
+.list .you u, .players .you .points { color: var(--own); }
+
+.at-frags { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: 520px; }
+.frag { display: flex; align-items: center; gap: 12px; max-width: 100%; height: 40px; padding: 0 14px; border-radius: 10px; background: var(--box); transition: opacity .3s; }
+.frag.gone { opacity: 0; }
+.weapon { flex: none; width: 26px; height: 26px; }
+.frag .red { color: var(--red); }
+.frag .blue { color: #7da2ff; }
+
+.at-players { width: 1000px; }
+.players { display: flex; gap: 10px; align-items: flex-start; }
+table { flex: 1 1 0; min-width: 0; table-layout: fixed; width: 100%; border-collapse: collapse; border-radius: 14px; overflow: hidden; background: var(--box); }
+th { height: 34px; padding: 0 6px; background: var(--box-2); color: var(--ink-2); font-size: 14px; font-weight: 400; text-align: right; }
+td { height: 34px; padding: 0 6px; font-size: 17px; text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr + tr td { border-top: 1px solid rgb(255 255 255 / .06); }
+th.who, td.who { width: 38%; padding-left: 16px; text-align: left; }
+th:last-child, td:last-child { padding-right: 16px; }
+td.who div { display: flex; align-items: center; gap: 10px; }
+td.who .flag { width: 22px; }
+table.red thead .who { color: var(--red); font-size: 17px; }
+table.blue thead .who { color: #7da2ff; font-size: 17px; }
+
+.at-session { width: 560px; }
+.session { display: flex; height: 90px; border-radius: 14px; background: var(--box); }
+.session > div { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; flex: 1 1 0; }
+.session > div + div { box-shadow: inset 1px 0 rgb(255 255 255 / .08); }
+
+.at-replay { width: 100vw; height: 100vh; }
+.replay { position: relative; width: 100%; height: 100%; }
+.replay video { display: block; width: 100%; height: 100%; background: #000; object-fit: cover; }
+.replay b { position: absolute; top: 4%; left: 3%; padding: 14px 22px; border-radius: 14px; background: var(--box); }
+
+@font-face { font-family: Barlow; src: url('/game/fonts/Barlow-Regular.ttf'); }
+@font-face { font-family: Barlow; font-weight: 700; src: url('/game/fonts/Barlow-Bold.ttf'); }
+
+.panel { max-width: 1240px; margin: 0 auto; padding: 56px 32px; background: #131313; color: #f0f0f0; font: 17px/1.5 Barlow, 'Segoe UI', sans-serif; }
+.panel h1 { margin: 0 0 10px; font: 700 44px/1.1 Barlow, sans-serif; letter-spacing: -.01em; }
+.panel h2 { margin: 18px 0 2px; font: 700 21px/1.3 Barlow, sans-serif; }
+.panel p { margin: 0; color: #a6a6a6; }
+.panel header p { max-width: 62ch; }
+.panel #state { display: flex; align-items: center; gap: 10px; margin: 18px 0 34px; color: #f0f0f0; }
+.panel #state::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #6b6b6b; }
+.panel #state.on::before { background: #62d95f; }
+.panel main { display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px; }
+.panel .tile { grid-column: span 2; padding: 0 22px 22px; border-radius: 20px; background: #1c1c1c; overflow: hidden; }
+.panel .score-tile { grid-column: span 4; }
+.tile a { position: relative; display: block; height: 190px; margin: 0 -22px; background: #2a2a2a url('/game/levelshots/campgrounds.jpg') center / cover; cursor: grab; }
+.tile a:active { cursor: grabbing; }
+.tile iframe { position: absolute; top: 50%; left: 50%; border: 0; pointer-events: none; }
+.tile p { min-height: 3em; font-size: 15px; }
+.panel button { margin-top: 14px; padding: 9px 20px; border: 0; border-radius: 999px; background: #f0f0f0; color: #131313; font: 700 15px/1.3 Barlow, sans-serif; cursor: pointer; }
+.panel button:hover { background: #fff; }
+.panel button:focus-visible, .panel a:focus-visible { outline: 2px solid #f0f0f0; outline-offset: 3px; }
+.panel small { margin-left: 14px; color: #a6a6a6; font-size: 14px; }
+.panel footer { margin-top: 30px; font-size: 15px; }
+.panel footer a { color: #f0f0f0; }

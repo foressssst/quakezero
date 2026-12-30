@@ -105,6 +105,26 @@
     }
 
     menuDef {
+        name "benchmark"
+        fullScreen MENU_TRUE
+        rect 0 0 640 480
+        visible MENU_FALSE
+        focusColor 1 .75 0 1
+        popup
+
+        onOpen { uiScript benchmarkOpen }
+        onESC { close benchmark ; open main }
+
+        itemDef {
+            name benchmark
+            type ITEM_TYPE_OWNERDRAW
+            ownerdraw 610
+            rect -2000 -1000 4640 2480
+            visible 1
+        }
+    }
+
+    menuDef {
         name "stats"
         fullScreen MENU_TRUE
         rect 0 0 640 480

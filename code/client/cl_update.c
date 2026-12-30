@@ -78,6 +78,7 @@ typedef struct {
 
 static clClub_t clClub[CL_CLUB_MAX];
 static int clClubCount;
+static int clClubNext;
 static int clClubAsk[CL_CLUB_BATCH];
 static int clClubAskCount;
 static volatile long clClubBusy;
@@ -980,37 +981,50 @@ static void CL_ClubThread(void* unused) {
             if (c->steamId != steamId) {
                 continue;
             }
-            if (CL_ClubImage(flag, pic, sizeof(pic), &w, &h) && w > 0 && h > 0) {
+            if (!strcmp(flag, "-")) {
+                CL_UpdateSet(&c->state, CLC_READY);
+            } else if (CL_ClubImage(flag, pic, sizeof(pic), &w, &h) && w > 0 && h > 0) {
                 Q_strncpyz(c->flag, pic, sizeof(c->flag));
+                CL_UpdateSet(&c->state, CLC_READY);
+            } else {
+                CL_UpdateSet(&c->state, CLC_FAILED);
             }
-            CL_UpdateSet(&c->state, CLC_READY);
         }
     }
     for (i = 0; i < clClubAskCount; i++) {
-        CL_UpdateSet(&clClub[clClubAsk[i]].state, ok ? CLC_READY : CLC_FAILED);
+        c = &clClub[clClubAsk[i]];
+        if (CL_UpdateGet(&c->state) == CLC_ASKED) {
+            CL_UpdateSet(&c->state, ok ? CLC_READY : CLC_FAILED);
+        }
     }
     CL_UpdateSet(&clClubBusy, 0);
 }
 
-static clClub_t* CL_ClubEntry(uint64_t steamId) {
-    clClub_t* c;
+static clClub_t* CL_ClubFind(uint64_t steamId) {
     int i;
 
-    if (!steamId || !CL_ClubActive()) {
-        return NULL;
-    }
-    for (i = 0; i < clClubCount; i++) {
+    for (i = 0; steamId && i < clClubCount; i++) {
         if (clClub[i].steamId == steamId) {
             return &clClub[i];
         }
     }
-    if (clClubCount >= CL_CLUB_MAX) {
-        if (CL_UpdateGet(&clClubBusy)) {
-            return NULL;
-        }
-        clClubCount = 0;
+    return NULL;
+}
+
+static clClub_t* CL_ClubEntry(uint64_t steamId) {
+    clClub_t* c = CL_ClubFind(steamId);
+
+    if (c || !steamId) {
+        return c;
     }
-    c = &clClub[clClubCount++];
+    if (clClubCount < CL_CLUB_MAX) {
+        c = &clClub[clClubCount++];
+    } else if (!CL_UpdateGet(&clClubBusy)) {
+        c = &clClub[clClubNext];
+        clClubNext = (clClubNext + 1) % CL_CLUB_MAX;
+    } else {
+        return NULL;
+    }
     Com_Memset(c, 0, sizeof(*c));
     c->steamId = steamId;
     return c;
@@ -1026,13 +1040,20 @@ static qhandle_t CL_ClubShader(const char* pic, qhandle_t* shader) {
     return *shader > 0 ? *shader : 0;
 }
 
-qhandle_t CL_ClubFlag(uint64_t steamId) {
-    clClub_t* c = CL_ClubEntry(steamId);
+qhandle_t CL_ClubKnownFlag(uint64_t steamId) {
+    clClub_t* c = CL_ClubFind(steamId);
 
     if (!c || CL_UpdateGet(&c->state) != CLC_READY) {
         return 0;
     }
     return CL_ClubShader(c->flag, &c->flagShader);
+}
+
+qhandle_t CL_ClubFlag(uint64_t steamId) {
+    if (!CL_ClubActive() || !CL_ClubEntry(steamId)) {
+        return 0;
+    }
+    return CL_ClubKnownFlag(steamId);
 }
 
 void CL_ClubClearShaders(void) {

@@ -61,6 +61,7 @@ static const cvarHelp_t cvarHelp[] = {
     {"cg_fallKick", "controls view bobbing when landing from a fall / 0: disabled / 1: enabled"},
     {"cg_smoothStep", "eases the camera when going up steps; shots always leave from your real eye height, so with 0 the crosshair matches them at once / 0: off / 1: on"},
     {"cg_smoothDucking", "eases the camera when crouching and standing up; shots always leave from your real eye height, so with 0 the crosshair matches them at once / 0: off / 1: on"},
+    {"cg_smoothPlayers", "Use the velocity sent by the server to smooth other players' movement between updates. Their on-screen position differs from their actual position by less than 1 unit on average and up to 4 units. / 0: off / 1: on"},
     {"cg_kickScale", "how much taking damage kicks the view"},
     {"cg_waterWarp", "warps the view under water"},
     {"cg_vignette", "darkens the edges of the screen"},
@@ -405,6 +406,7 @@ static const cvarHelp_t cvarHelp[] = {
                    HV("10") "QC-2 at one pitch: always damage_qc25\n"
                    "The OSP and QC styles need the damage of the hit, which the server sends with "
                    HC("cg_damagePlum") " on;\n" HC("cg_stackHitSounds") " adds up quick hits so the sound climbs."},
+    {"cg_predictHitBeep", "Play " HC("cg_hitBeep") " when the client predicts a Lightning Gun or Railgun hit, before the server confirms it."},
     {"cg_damageSound", "OSP Quake Champions damage_qc25, 50, 75 or 100 sounds when you take damage,\n"
                        "picked by how much damage you took"},
     {"cg_stackHitSounds", "add up the damage of hits that land within " HC("cg_stackHitSoundsTimeout") " milliseconds,\n"
@@ -433,11 +435,20 @@ static const cvarHelp_t cvarHelp[] = {
     {"cg_allowTaunt", "plays and shows other players' taunts"},
     {"cg_footsteps", "footstep sounds"},
     {"s_killBeepVolume", "volume of " HC("cg_killBeep")},
+    {"s_hitBeepVolume", "Adjust the volume of " HC("cg_hitBeep") "."},
+    {"s_damageSoundVolume", "Adjust the volume of " HC("cg_damageSound") "."},
     {"s_announcerVolume", "volume of the announcer"},
     {"s_playSoundVolume", "volume of the sounds a server plays on its own, like a plugin's; 0 turns them off"},
     {"s_ambient", "the maps' ambient sounds"},
 
-    {"cg_freezeTotals", "1 shows the total score and thaws of each team on the Freeze Tag scoreboard"},
+    {"cg_freezeTotals", "Team totals on the Freeze Tag scoreboard.\n"
+                        HV("0") "Off\n"
+                        HV("1") "Score and thaws\n"
+                        HV("2") "Damage and thaws"},
+    {"cg_drawScoreGap", "In FFA and Duel, show the gap to first place or your lead over second place.\n"
+                        HV("0") "Off\n"
+                        HV("1") "Next to your score\n"
+                        HV("2") "Next to the FPS counter"},
     {"cg_forceEnemyModel", "model every enemy is drawn with; empty for their own"},
     {"cg_forceEnemySkin", "Sets the skin for all enemies, with or without " HC("cg_forceEnemyModel") ".\n"
                           HV("red") "Red team skin\n"
@@ -487,6 +498,9 @@ static const cvarHelp_t cvarHelp[] = {
                      HV("1") "Beam\n"
                      HV("2") "Spiral"},
     {"cg_railTrailTime", "milliseconds rail trails last"},
+    {"cg_railCenter", "With " HC("cg_drawGun") " 0, choose where your Railgun beam starts.\n"
+                      HV("0") "Right side\n"
+                      HV("1") "Center of the screen"},
     {"cg_railImpactScale", "size of the ripple and mark where a rail hits a wall, 0 to 2; 1 = normal, 0 = hidden (the sound stays)"},
     {"cg_rocketStyle", "rocket trail\n"
                        HV("1") "No plume\n"
@@ -546,6 +560,7 @@ static const cvarHelp_t cvarHelp[] = {
     {"cg_simpleItemsBob", "how simple items bob"},
     {"cg_simpleItemsHeightOffset", "height of simple items over the floor"},
     {"cg_simpleItemsRadius", "size of simple items"},
+    {"cg_simpleItemsBrightness", "Set the brightness of 2D item icons from 0.25 to 2. Use 1 for the original brightness."},
 
     {"cg_autoAction", "does at every match; add the values\n"
                       HV("1") "Records a demo\n"
@@ -881,10 +896,12 @@ static const cvarHelp_t cvarHelp[] = {
     {"cl_timeNudge", "shifts the view in time, in milliseconds: negative is closer to the server's present"},
     {"cl_timeout", "seconds without server packets before disconnecting"},
     {"cl_maxPing", "the server browser leaves out servers with a higher ping"},
-    {"cl_streamerMode", "streamer mode: live match data for OBS at http://127.0.0.1:" HC("cl_streamerPort") "/events, and the last seconds kept for " S_COLOR_CVAR "replay" S_COLOR_HELP},
-    {"cl_streamerPort", "local port used by " HC("cl_streamerMode") " to serve live data"},
-    {"cl_streamerRate", "number of times per second " HC("cl_streamerMode") " sends live data"},
-    {"cl_streamerClients", "programs currently reading " HC("cl_streamerMode") " live data"},
+    {"cl_streamerMode", "Enable OBS overlays and keep the last few seconds of gameplay for instant replays.\n"
+                        "Open http://127.0.0.1:27970 in your browser and drag the overlays into OBS."},
+    {"cl_streamerPort", "local port used by " HC("cl_streamerMode")},
+    {"cl_streamerRate", "number of times per second " HC("cl_streamerMode") " updates the overlays"},
+    {"cl_streamerClients", "programs currently showing the overlays of " HC("cl_streamerMode") "; -1 when another program is using the port"},
+    {"cl_streamerSession", "matches, wins, draws, frags, deaths and damage since the game was opened, for " HC("cl_streamerMode")},
     {"cl_replaySeconds", "seconds of gameplay kept for " S_COLOR_CVAR "replay" S_COLOR_HELP},
     {"cg_splitClient", "player shown on the right side of the split screen; set by " S_COLOR_CVAR "split" S_COLOR_HELP " and " S_COLOR_CVAR "splitnext" S_COLOR_HELP},
     {"sensitivity", "mouse sensitivity"},
@@ -964,15 +981,12 @@ static const cvarHelp_t cvarHelp[] = {
     {"s_hrtf", "3D sound for headphones of any kind; turn it off for speakers, and turn off a headset's virtual surround while it's on"},
     {"s_initsound", "turns sound on"},
     {"s_device", "Audio output device name. Leave empty to use the system default. Use /s_deviceList to list available devices."},
-    {"s_mixahead", "seconds of sound mixed ahead"},
-    {"s_mixPreStep", "extra sound mixed ahead each frame, in seconds"},
     {"s_show", "prints the sounds that play"},
     {"s_testsound", "plays a test tone"},
     {"s_sdlBits", "sound sample bits"},
     {"s_sdlSpeed", "sound sample rate; 0 for the default"},
     {"s_sdlChannels", "sound channels"},
     {"s_sdlDevSamps", "size of the sound device's buffer, in samples; 0 for the default"},
-    {"s_sdlMixSamps", "size of the mixing buffer, in samples; 0 for the default"},
     {"com_soundMegs", "megabytes of memory for sounds"},
 
     {"in_mouse", "uses the mouse"},
@@ -1040,6 +1054,8 @@ static const cvarHelp_t cvarHelp[] = {
                       HV("GL_NEAREST_MIPMAP_NEAREST") "None\n"
                       HV("GL_LINEAR_MIPMAP_NEAREST") "Bilinear\n"
                       HV("GL_LINEAR_MIPMAP_LINEAR") "Trilinear"},
+    {"r_textureSharpness", "Sharpen distant textures. 0 matches Quake Live. Higher values can cause more shimmering as you move."},
+    {"r_hdIcons", "Generate higher-resolution weapon, item, and medal icons from your Quake Live files. Requires vid_restart."},
     {"r_ext_texture_filter_anisotropic", "anisotropic texture filtering"},
     {"r_ext_max_anisotropy", "level of anisotropic filtering"},
     {"r_ext_compressed_textures", "compresses textures in video memory"},
@@ -1257,7 +1273,12 @@ static const cvarHelp_t cvarHelp[] = {
     {"r_noFastRestart", "the window changing size restarts the whole video instead of taking the "
                         "new size where the renderer can"},
     {"r_showSmp", "with the renderer thread on, prints R each frame the game waited for it and a dot when it did not"},
-    {"r_smp", "multithreaded rendering: the previous frame is drawn on its own thread while the next one is prepared. Adds one frame of latency. Requires vid_restart."},
+    {"r_smp", "Render on a separate thread while the game prepares the next frame. The game times the start of each frame to minimize added latency. Requires vid_restart."},
+    {"r_lateTurn", "Reflex 2 (Windows only). Quake Zero applies the latest mouse input to the view just before submitting each frame to the GPU. Works on any GPU. Shooting and movement are unchanged."},
+    {"r_dxgiPresent", "Choose how Vulkan presents frames on Windows.\n"
+                      HV("0") "Use the graphics driver.\n"
+                      HV("1") "Use Windows on Intel graphics and on NVIDIA GPUs when the display is connected to another GPU.\n"
+                      HV("2") "Always use Windows."},
     {"debuggraph", "draws the debugging graph"},
     {"timegraph", "the debugging graph shows how long each frame takes"},
     {"graphheight", "height of the debugging graph"},
@@ -1944,7 +1965,10 @@ static const char* const cvarDecimal[] = {
     "cg_railImpactScale",
     "cg_teammateCrosshairNamesOpacity",
     "cg_trueLightning",
+    "r_textureSharpness",
     "s_announcerVolume",
+    "s_damageSoundVolume",
+    "s_hitBeepVolume",
     "s_playSoundVolume",
 };
 

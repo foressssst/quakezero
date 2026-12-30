@@ -859,6 +859,7 @@ qboolean trap_Factory_Cvar(int num, int index, char* name, int nameSize, char* v
 int trap_Arena_Count(void);
 qboolean trap_Arena_Value(int num, const char* key, char* buf, int size);
 void trap_Cvar_LatchedVariableStringBuffer(const char* var_name, char* buffer, int bufsize);
+int trap_Cvar_Flags(const char* var_name);
 int trap_Snd_PlaybackDevice(int index, char* name, int size);
 int trap_R_Font_Register(const char* name);
 void trap_Sys_OpenURL(const char* url);
@@ -928,6 +929,7 @@ qboolean UI_Replays_HandleKey(int key);
 #define UI_BROWSER 605
 void UI_Browser_Open(void);
 void UI_Browser_ShowGameInfo(const char* address, const char* name);
+void UI_Browser_AskPassword(const char* address);
 void UI_Browser_Paint(void);
 qboolean UI_Browser_HandleKey(int key);
 void UI_Browser_Sort(int column);
@@ -938,6 +940,11 @@ void UI_Home_ServerList(qboolean refresh);
 void UI_Training_Open(void);
 void UI_Training_Paint(void);
 qboolean UI_Training_HandleKey(int key);
+
+#define UI_BENCHMARK 610
+void UI_Benchmark_Open(void);
+void UI_Benchmark_Paint(void);
+qboolean UI_Benchmark_HandleKey(int key);
 
 int UI_SM_MapCount(int gametype);
 const char* UI_SM_MapName(int gametype, int index);

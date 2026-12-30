@@ -80,6 +80,7 @@ typedef struct {
     int first_entity;
     int messageSent;
     int messageAcked;
+    qboolean acked;
     int messageSize;
 } clientSnapshot_t;
 

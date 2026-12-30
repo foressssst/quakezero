@@ -38,6 +38,9 @@ static int csLastRoundStart;
 static int csLastWarmupRound;
 static qboolean csSeen;
 static qboolean csCountdownSeen;
+static int csSessionTime;
+
+enum { CSS_MATCHES, CSS_WINS, CSS_DRAWS, CSS_FRAGS, CSS_DEATHS, CSS_DAMAGE, CSS_LAST, CSS_COUNT };
 
 static const char* const csGametypes[] = {"ffa", "duel", "race", "tdm", "ca", "ctf", "1fctf", "ob", "har", "ft", "dom", "ad", "rr"};
 static const char* const csWeapons[] = {"none", "gauntlet", "mg", "sg", "gl", "rl", "lg", "rg", "pg", "bfg", "gh", "ng", "pl", "cg", "hmg"};
@@ -66,13 +69,32 @@ static void CS_Text(const char* s) {
     CS_Raw(s, (int)strlen(s));
 }
 
+static int CS_Utf8(const unsigned char* p) {
+    int len = p[0] >= 0xf0 && p[0] < 0xf5 ? 4 : p[0] >= 0xe0 ? 3 : 2;
+    int i;
+
+    if (p[0] < 0xc2 || p[0] >= 0xf5) {
+        return 0;
+    }
+    for (i = 1; i < len; i++) {
+        if ((p[i] & 0xc0) != 0x80) {
+            return 0;
+        }
+    }
+    return len;
+}
+
 static void CS_Quoted(const char* s) {
     char esc[8];
     const unsigned char* p;
+    int len;
 
     CS_Raw("\"", 1);
     for (p = (const unsigned char*)s; *p; p++) {
-        if (*p == '"' || *p == '\\') {
+        if (*p >= 0x80 && (len = CS_Utf8(p)) > 0) {
+            CS_Raw((const char*)p, len);
+            p += len - 1;
+        } else if (*p == '"' || *p == '\\') {
             esc[0] = '\\';
             esc[1] = (char)*p;
             CS_Raw(esc, 2);
@@ -425,6 +447,83 @@ static void CS_Player(int i, const playerState_t* ps) {
     CS_Close('}');
 }
 
+static void CS_TeamInfo(const char* key, int team, int score, int alive) {
+    int i, players = 0;
+
+    for (i = 0; i < cgs.maxclients && i < MAX_CLIENTS; i++) {
+        if (cgs.clientinfo[i].infoValid && cgs.clientinfo[i].team == team) {
+            players++;
+        }
+    }
+    CS_Open(key, '{');
+    CS_Int("score", score);
+    CS_Int("players", players);
+    CS_Int("alive", alive);
+    CS_Close('}');
+}
+
+static void CS_ReadSession(int* v) {
+    char buf[MAX_CVAR_VALUE_STRING];
+    char* p = buf;
+    int i;
+
+    trap_Cvar_VariableStringBuffer("cl_streamerSession", buf, sizeof(buf));
+    for (i = 0; i < CSS_COUNT; i++) {
+        v[i] = atoi(COM_Parse(&p));
+    }
+}
+
+static void CS_CountMatch(void) {
+    int team = cgs.clientinfo[cg.clientNum].team;
+    const score_t* sc = CS_Score(cg.clientNum);
+    int v[CSS_COUNT];
+
+    CS_ReadSession(v);
+    if (team == TEAM_SPECTATOR || !sc || v[CSS_LAST] == cgs.levelStartTime) {
+        return;
+    }
+    v[CSS_MATCHES]++;
+    if (cgs.gametype < GT_TEAM || cgs.gametype == GT_RR) {
+        if (!(cg.snap->ps.persistant[PERS_RANK] & ~RANK_TIED_FLAG)) {
+            v[CSS_WINS]++;
+        }
+    } else if (cgs.scores1 == cgs.scores2) {
+        v[CSS_DRAWS]++;
+    } else if ((team == TEAM_RED) == (cgs.scores1 > cgs.scores2)) {
+        v[CSS_WINS]++;
+    }
+    v[CSS_FRAGS] += sc->frags;
+    v[CSS_DEATHS] += sc->deaths;
+    v[CSS_DAMAGE] += sc->damageDone;
+    v[CSS_LAST] = cgs.levelStartTime;
+    trap_Cvar_Set("cl_streamerSession", va("%i %i %i %i %i %i %i", v[0], v[1], v[2], v[3], v[4], v[5], v[6]));
+}
+
+static void CS_SessionFrame(void) {
+    if (!cg.snap || cg.demoPlayback || cg.snap->ps.pm_type != PM_INTERMISSION) {
+        csSessionTime = 0;
+    } else if (!csSessionTime) {
+        csSessionTime = cg.time + 1500;
+    } else if (csSessionTime > 0 && cg.time >= csSessionTime) {
+        csSessionTime = -1;
+        CS_CountMatch();
+    }
+}
+
+static void CS_Session(void) {
+    int v[CSS_COUNT];
+
+    CS_ReadSession(v);
+    CS_Open("session", '{');
+    CS_Int("matches", v[CSS_MATCHES]);
+    CS_Int("wins", v[CSS_WINS]);
+    CS_Int("draws", v[CSS_DRAWS]);
+    CS_Int("frags", v[CSS_FRAGS]);
+    CS_Int("deaths", v[CSS_DEATHS]);
+    CS_Int("damageDone", v[CSS_DAMAGE]);
+    CS_Close('}');
+}
+
 void CG_StreamerState(void) {
     const playerState_t* ps;
     const char* info;
@@ -443,6 +542,7 @@ void CG_StreamerState(void) {
     CS_Bool("connected", qtrue);
     CS_Bool("demo", cg.demoPlayback);
     CS_Int("time", cg.time);
+    CS_String("server", Info_ValueForKey(CG_ConfigString(CS_SERVERINFO), "sv_hostname"));
     CS_String("map", map);
     CS_String("gametype", CS_Gametype());
     CS_Int("clientNum", cg.clientNum);
@@ -471,16 +571,8 @@ void CG_StreamerState(void) {
     CS_Close('}');
 
     CS_Open("teams", '{');
-    CS_Open("red", '{');
-    CS_Int("score", cgs.scores1);
-    CS_Int("players", cgs.teamCountRed);
-    CS_Int("alive", cgs.teamAliveCount[TEAM_RED]);
-    CS_Close('}');
-    CS_Open("blue", '{');
-    CS_Int("score", cgs.scores2);
-    CS_Int("players", cgs.teamCountBlue);
-    CS_Int("alive", cgs.teamAliveCount[TEAM_BLUE]);
-    CS_Close('}');
+    CS_TeamInfo("red", TEAM_RED, cgs.scores1, cgs.teamCountRed);
+    CS_TeamInfo("blue", TEAM_BLUE, cgs.scores2, cgs.teamCountBlue);
     CS_Close('}');
 
     CS_Open("leaders", '[');
@@ -496,6 +588,7 @@ void CG_StreamerState(void) {
     CS_Close('}');
     CS_Close(']');
 
+    CS_Session();
     CS_Pov(ps);
 
     CS_Open("players", '[');
@@ -621,6 +714,7 @@ void CG_StreamerFrame(void) {
     int warmupRound;
     int roundStart;
 
+    CS_SessionFrame();
     if (cg.time < csCheckTime || cg.time - csCheckTime >= 250) {
         char buf[16];
         csCheckTime = cg.time;

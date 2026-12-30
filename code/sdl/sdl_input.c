@@ -47,6 +47,7 @@ static qboolean mouseActive = qfalse;
 static cvar_t* in_mouse = NULL;
 static cvar_t* in_mouseMode = NULL;
 static cvar_t* in_nograb;
+static cvar_t* in_fullscreen;
 static cvar_t* in_focusDelay;
 static Uint64 in_focusTime;
 
@@ -355,6 +356,51 @@ static keyNum_t IN_TranslateSDLToQ3Key(const SDL_KeyboardEvent* keysym, qboolean
     return key;
 }
 
+#define MOTION_KEPT 1024
+#define MOTION_OLD_NS SDL_MS_TO_NS(100)
+
+typedef struct {
+    Uint64 time;
+    float x;
+    float y;
+} motion_t;
+
+static motion_t in_motion[MOTION_KEPT];
+static SDL_AtomicU32 in_motionCount;
+static Uint64 in_motionUsed;
+
+static void IN_RecordMotion(const SDL_MouseMotionEvent* e) {
+    const Uint32 count = SDL_GetAtomicU32(&in_motionCount);
+    motion_t* m = &in_motion[count % MOTION_KEPT];
+
+    m->time = e->timestamp;
+    m->x = e->xrel;
+    m->y = e->yrel;
+    SDL_SetAtomicU32(&in_motionCount, count + 1);
+}
+
+uint64_t IN_MotionUsed(void) {
+    return in_motionUsed;
+}
+
+void IN_MotionSince(uint64_t since, float* x, float* y) {
+    const Uint32 count = SDL_GetAtomicU32(&in_motionCount);
+    const Uint64 oldest = SDL_GetTicksNS() - MOTION_OLD_NS;
+    Uint32 i;
+
+    *x = 0.0f;
+    *y = 0.0f;
+    for (i = 1; i < MOTION_KEPT / 2 && i <= count; i++) {
+        const motion_t* m = &in_motion[(count - i) % MOTION_KEPT];
+
+        if (m->time <= since || m->time < oldest) {
+            break;
+        }
+        *x += m->x;
+        *y += m->y;
+    }
+}
+
 static void IN_GobbleMotionEvents(void) {
     SDL_Event dummy[1];
     int val = 0;
@@ -363,6 +409,8 @@ static void IN_GobbleMotionEvents(void) {
     while ((val = SDL_PeepEvents(dummy, 1, SDL_GETEVENT,
                                  SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_MOTION)) > 0) {
     }
+
+    in_motionUsed = SDL_GetTicksNS();
 
     if (val < 0)
         Com_Printf("IN_GobbleMotionEvents failed: %s\n", SDL_GetError());
@@ -1060,6 +1108,7 @@ static void IN_ProcessEvents(void) {
                 break;
 
             case SDL_EVENT_MOUSE_MOTION:
+                in_motionUsed = e.motion.timestamp;
                 if (mouseActive) {
                     static float restX, restY;
                     float x = e.motion.xrel + restX;
@@ -1223,10 +1272,10 @@ static void IN_SyncFocus(void) {
     flags = SDL_GetWindowFlags(SDL_window);
     unfocused = (flags & SDL_WINDOW_INPUT_FOCUS) ? 0 : 1;
     minimized = (flags & SDL_WINDOW_MINIMIZED) ? 1 : 0;
-    if (Cvar_VariableIntegerValue("com_unfocused") != unfocused) {
+    if (com_unfocused->integer != unfocused) {
         Cvar_SetValue("com_unfocused", unfocused);
     }
-    if (Cvar_VariableIntegerValue("com_minimized") != minimized) {
+    if (com_minimized->integer != minimized) {
         Cvar_SetValue("com_minimized", minimized);
     }
 }
@@ -1264,7 +1313,7 @@ void IN_Frame(void) {
 
     loading = (clc.state != CA_DISCONNECTED && clc.state != CA_ACTIVE);
 
-    cls.glconfig.isFullscreen = Cvar_VariableIntegerValue("r_fullscreen") != 0;
+    cls.glconfig.isFullscreen = in_fullscreen->integer != 0;
 
     if (CL_IntroActive()) {
         SDL_HideCursor();
@@ -1546,9 +1595,11 @@ void IN_FlashWindow(qboolean on) {
     }
 }
 
-static bool SDLCALL IN_FocusWatch(void* userdata, SDL_Event* e) {
+static bool SDLCALL IN_EventWatch(void* userdata, SDL_Event* e) {
     (void)userdata;
-    if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST || e->type == SDL_EVENT_WINDOW_MINIMIZED) {
+    if (e->type == SDL_EVENT_MOUSE_MOTION) {
+        IN_RecordMotion(&e->motion);
+    } else if (e->type == SDL_EVENT_WINDOW_FOCUS_LOST || e->type == SDL_EVENT_WINDOW_MINIMIZED) {
         S_WindowFocusLost();
     }
     return true;
@@ -1578,6 +1629,7 @@ void IN_Init(void* windowData) {
     winkey_disable->modified = qtrue;
     in_mouseMode = Cvar_Get("in_mouseMode", "undefined", CVAR_ROM | CVAR_TEMP | CVAR_USERSAVE);
     in_nograb = Cvar_Get("in_nograb", "0", CVAR_TEMP);
+    in_fullscreen = Cvar_Get("r_fullscreen", "1", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE);
     in_focusDelay = Cvar_GetRange("in_focusDelay", "5", "0", "100", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_Get("in_raw_useWindowHandle", "0", CVAR_ARCHIVE);
 
@@ -1604,7 +1656,7 @@ void IN_Init(void* windowData) {
 
     IN_SyncTextInput();
 
-    SDL_AddEventWatch(IN_FocusWatch, NULL);
+    SDL_AddEventWatch(IN_EventWatch, NULL);
 #ifdef _WIN32
     IN_HookWindow(qtrue);
 #endif
@@ -1637,7 +1689,7 @@ void IN_ListInputDevices(void) {
 void IN_Shutdown(void) {
     Cmd_RemoveCommand("inputrate");
 
-    SDL_RemoveEventWatch(IN_FocusWatch, NULL);
+    SDL_RemoveEventWatch(IN_EventWatch, NULL);
 #ifdef _WIN32
     IN_HookWindow(qfalse);
     IN_WinKeyStop();
@@ -1656,7 +1708,7 @@ void IN_Shutdown(void) {
 
 void IN_Restart(void) {
     Cmd_RemoveCommand("inputrate");
-    SDL_RemoveEventWatch(IN_FocusWatch, NULL);
+    SDL_RemoveEventWatch(IN_EventWatch, NULL);
 
     IN_ShutdownJoystick();
     IN_Init(SDL_window);

@@ -731,6 +731,7 @@ int main(int argc, char** argv) {
     Sys_PlatformInit();
 
     Sys_Milliseconds();
+    Sys_Microseconds();
 
 #ifdef __APPLE__
     if (argc >= 2 && Q_strncmp(argv[1], "-psn", 4) == 0)

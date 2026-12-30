@@ -21,6 +21,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 #include "tr_local.h"
 #include "../renderercommon/tr_image_blur.h"
+#include "../renderercommon/tr_image_edge.h"
+#include "../renderercommon/tr_image_icon.h"
 
 #include "tr_dsa.h"
 
@@ -102,6 +104,8 @@ void GL_TextureMode(const char* string) {
         if (glt->flags & IMGFLAG_MIPMAP && !(glt->flags & (IMGFLAG_CUBEMAP | IMGFLAG_UI))) {
             qglTextureParameterfEXT(glt->texnum, GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_min);
             qglTextureParameterfEXT(glt->texnum, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
+            if (!qglesMajorVersion)
+                qglTextureParameterfEXT(glt->texnum, GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, -r_textureSharpness->value);
         }
     }
 }
@@ -1903,6 +1907,8 @@ image_t* R_CreateImage2(const char* name, byte* pic, int width, int height, GLen
             } else {
                 qglTextureParameterfEXT(image->texnum, textureTarget, GL_TEXTURE_MIN_FILTER, mipmap ? gl_filter_min : GL_LINEAR);
                 qglTextureParameterfEXT(image->texnum, textureTarget, GL_TEXTURE_MAG_FILTER, mipmap ? gl_filter_max : GL_LINEAR);
+                if (mipmap && !cubemap && !qglesMajorVersion && r_textureSharpness->value > 0.0f)
+                    qglTextureParameterfEXT(image->texnum, textureTarget, GL_TEXTURE_LOD_BIAS, -r_textureSharpness->value);
             }
             break;
     }
@@ -2057,7 +2063,7 @@ typedef struct {
     int fileLen;
     byte* pixels;
     int width, height;
-    volatile int state;
+    Q_ATOMIC int state;
 } prefetchEntry_t;
 
 static prefetchEntry_t r_prefetch[R_PREFETCH_MAX];
@@ -2289,7 +2295,7 @@ image_t* R_FindImageFile(const char* name, imgType_t type, imgFlags_t flags) {
     int picNumMips;
     long hash;
     imgFlags_t checkFlagsTrue, checkFlagsFalse;
-    const char* blur;
+    const char *blur, *grey;
     char baseName[MAX_QPATH];
 
     if (!name) {
@@ -2310,11 +2316,12 @@ image_t* R_FindImageFile(const char* name, imgType_t type, imgFlags_t flags) {
     }
 
     blur = strstr(name, "@blur");
+    grey = strstr(name, "@grey");
     {
         int64_t start = ri.Microseconds();
 
-        if (blur) {
-            Q_strncpyz(baseName, name, MIN((int)sizeof(baseName), (int)(blur - name) + 1));
+        if (blur || grey) {
+            Q_strncpyz(baseName, name, MIN((int)sizeof(baseName), (int)((blur ? blur : grey) - name) + 1));
             R_LoadImage(baseName, &pic, &width, &height, &picFormat, &picNumMips);
         } else if (R_PrefetchTake(name, &pic, &width, &height)) {
             picFormat = GL_RGBA8;
@@ -2331,6 +2338,19 @@ image_t* R_FindImageFile(const char* name, imgType_t type, imgFlags_t flags) {
         R_BlurImage(pic, &width, &height);
         picNumMips = 0;
         r_lastImageName[0] = '\0';
+    }
+    if (grey && picFormat == GL_RGBA8) {
+        R_GreyImage(pic, width, height);
+        picNumMips = 0;
+        r_lastImageName[0] = '\0';
+    }
+    if (picFormat == GL_RGBA8 && !Q_stricmpn(name, "gfx/2d/crosshair11", 18)) {
+        R_SpreadEdgeColor(pic, width, height);
+        picNumMips = 0;
+    }
+    if (r_hdIcons->integer && picFormat == GL_RGBA8 && !blur && R_IsIcon(name) && R_SharpenIcon(&pic, &width, &height)) {
+        flags = (flags & ~IMGFLAG_PICMIP) | IMGFLAG_UI | IMGFLAG_MIPMAP | IMGFLAG_NO_COMPRESSION;
+        picNumMips = 0;
     }
     R_PrefetchRecord();
     r_imageCount++;
@@ -2888,7 +2908,7 @@ qhandle_t RE_RegisterSkin(const char* name) {
 
     R_IssuePendingRenderCommands();
 
-    if (strcmp(name + strlen(name) - 5, ".skin")) {
+    if (strlen(name) < 5 || strcmp(name + strlen(name) - 5, ".skin")) {
         skin->numSurfaces = 1;
         skin->surfaces = ri.Hunk_Alloc(sizeof(skinSurface_t), h_low);
         skin->surfaces[0].shader = R_FindShader(name, LIGHTMAP_NONE, qtrue);

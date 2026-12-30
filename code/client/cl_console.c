@@ -56,6 +56,7 @@ int g_console_field_width = 119;
 #define CON_MAX_AVATARS 64
 #define CON_AVATAR_CELLS 3
 #define CON_FLAG_CELLS 4
+#define CON_IMAGE_POLL 100
 
 typedef struct {
     float x, y, w, h;
@@ -64,6 +65,7 @@ typedef struct {
 
 typedef struct {
     int line;
+    int col;
     int rows;
     int drawn;
     char url[CON_MAX_URL];
@@ -134,6 +136,8 @@ typedef struct {
     conImage_t images[CON_MAX_IMAGES];
     int nextImage;
     int imageFrame;
+    int imagePoll;
+    int pendingCol;
     char pendingImage[CON_MAX_URL];
 
     conAvatar_t avatars[CON_MAX_AVATARS];
@@ -565,7 +569,7 @@ static void Con_FitImage(qhandle_t shader, float maxW, float maxH, float* w, flo
     }
 }
 
-static void Con_DrawRowImage(int row, float rowTop, float cellH, float x0, float clipBottom) {
+static void Con_DrawRowImage(int row, float rowTop, float cellH, float x0, float adv, float clipBottom) {
     conImage_t* img = NULL;
     qhandle_t shader;
     float w, h, top, y0, y1;
@@ -594,7 +598,7 @@ static void Con_DrawRowImage(int row, float rowTop, float cellH, float x0, float
         return;
     }
     re.SetColor(NULL);
-    re.DrawStretchPic(x0 + cellH * 1.5f, y0, w, y1 - y0, 0.0f, (y0 - top) / h, 1.0f, (y1 - top) / h, shader);
+    re.DrawStretchPic(x0 + img->col * adv, y0, w, y1 - y0, 0.0f, (y0 - top) / h, 1.0f, (y1 - top) / h, shader);
 }
 
 void Con_SetPendingAvatar(uint64_t steamId, const char* icon) {
@@ -619,7 +623,7 @@ static void Con_DrawRowAvatar(int row, float rowTop, float cellH, float x0, floa
     if (!shader && con.avatars[i].icon[0]) {
         shader = re.RegisterShaderNoMip(con.avatars[i].icon);
     }
-    flag = con.avatars[i].flag ? CL_ClubFlag(con.avatars[i].steamId) : 0;
+    flag = con.avatars[i].flag ? CL_ClubKnownFlag(con.avatars[i].steamId) : 0;
     size = cellH * 0.85f;
     x = x0 + con.avatars[i].col * adv;
     re.SetColor(NULL);
@@ -664,23 +668,114 @@ static void Con_FindImageLink(const char* txt, char* url, int size) {
     url[0] = '\0';
 }
 
-static void Con_ReserveImage(void) {
+static void Con_AddImage(void) {
     conImage_t* img = &con.images[con.nextImage];
-    const float cellH = CON_CELL_HEIGHT * Con_Scale();
-    int i, rows;
 
     con.nextImage = (con.nextImage + 1) % CON_MAX_IMAGES;
-    rows = cellH > 0.0f ? (int)(cls.glconfig.vidHeight * 0.2f / cellH + 0.999f) : 8;
-    rows = rows < 3 ? 3 : rows > 12 ? 12 : rows;
-
     img->line = con.current;
-    img->rows = rows;
+    img->col = con.pendingCol;
+    img->rows = 0;
     img->drawn = -1;
     Q_strncpyz(img->url, con.pendingImage, sizeof(img->url));
     con.pendingImage[0] = '\0';
+    con.imagePoll = 0;
+}
 
-    for (i = 0; i < rows; i++) {
-        Con_Linefeed(qtrue);
+static int Con_ImageRows(qhandle_t shader) {
+    const float cellH = CON_CELL_HEIGHT * Con_Scale();
+    float w, h;
+    int most;
+
+    most = cellH > 0.0f ? (int)(cls.glconfig.vidHeight * 0.2f / cellH + 0.999f) : 8;
+    most = most < 3 ? 3 : most > 12 ? 12 : most;
+    if (cellH <= 0.0f) {
+        return most;
+    }
+    Con_FitImage(shader, cls.glconfig.vidWidth * 0.4f, most * cellH - cellH * 0.5f, &w, &h);
+    return Com_Clamp(1, most, (int)(h / cellH + 0.5f + 0.999f));
+}
+
+static qboolean Con_InsertRows(int line, int rows) {
+    int times[NUM_CON_TIMES], born[CON_ANIM_ROWS];
+    const int last = con.current;
+    int i, j;
+
+    if (line > last || last + rows - line >= con.totallines) {
+        return qfalse;
+    }
+    Com_Memcpy(times, con.times, sizeof(times));
+    Com_Memcpy(born, con.lineBorn, sizeof(born));
+    for (i = last; i >= line; i--) {
+        Com_Memcpy(con.text + ((i + rows) % con.totallines) * con.linewidth, con.text + (i % con.totallines) * con.linewidth,
+                   con.linewidth * sizeof(con.text[0]));
+    }
+    for (i = line; i < line + rows; i++) {
+        for (j = 0; j < con.linewidth; j++) {
+            con.text[(i % con.totallines) * con.linewidth + j] = (ColorIndex(COLOR_WHITE) << 8) | ' ';
+        }
+    }
+    con.current += rows;
+    for (i = 0; i < NUM_CON_TIMES; i++) {
+        const int row = con.current - i, from = row >= line + rows ? row - rows : row >= line ? -1 : row;
+
+        con.times[row % NUM_CON_TIMES] = from > last - NUM_CON_TIMES ? times[from % NUM_CON_TIMES] : 0;
+    }
+    for (i = 0; i < CON_ANIM_ROWS; i++) {
+        const int row = con.current - i, from = row >= line + rows ? row - rows : row >= line ? -1 : row;
+
+        if (row >= 0) {
+            con.lineBorn[row % CON_ANIM_ROWS] = from >= 0 && from > last - CON_ANIM_ROWS ? born[from % CON_ANIM_ROWS] : 0;
+        }
+    }
+    for (i = 0; i < CON_MAX_IMAGES; i++) {
+        if (con.images[i].url[0] && con.images[i].line >= line) {
+            con.images[i].line += rows;
+        }
+    }
+    for (i = 0; i < CON_MAX_AVATARS; i++) {
+        if (con.avatars[i].line >= line) {
+            con.avatars[i].line += rows;
+        }
+    }
+    if (con.searchLine >= line) {
+        con.searchLine += rows;
+    }
+    if (con.display == last || con.display > line) {
+        con.display += rows;
+    }
+    return qtrue;
+}
+
+static void Con_PlaceImages(void) {
+    int i;
+
+    if (!con.initialized || con.markMode || (con.imagePoll && cls.realtime - con.imagePoll < CON_IMAGE_POLL && cls.realtime >= con.imagePoll)) {
+        return;
+    }
+    con.imagePoll = cls.realtime ? cls.realtime : 1;
+    for (i = 0; i < CON_MAX_IMAGES; i++) {
+        conImage_t* img = &con.images[i];
+        const int line = img->line;
+        qhandle_t shader;
+        int rows;
+
+        if (!img->url[0] || img->rows) {
+            continue;
+        }
+        shader = CL_WebImage_Get(img->url);
+        if (!shader) {
+            if (CL_WebImage_Dead(img->url)) {
+                img->url[0] = '\0';
+            }
+            continue;
+        }
+        rows = Con_ImageRows(shader);
+        if (!Con_InsertRows(line, rows)) {
+            img->url[0] = '\0';
+            continue;
+        }
+        img->line = line;
+        img->rows = rows;
     }
 }
 
@@ -1361,8 +1456,9 @@ void CL_ConsolePrint(char* txt) {
         con.initialized = qtrue;
     }
 
-    if (!con.pendingImage[0]) {
+    if (!con.pendingImage[0] && (txt[0] != ']' || (txt[1] != '/' && txt[1] != '\\'))) {
         Con_FindImageLink(txt, con.pendingImage, sizeof(con.pendingImage));
+        con.pendingCol = CON_AVATAR_CELLS;
     }
 
     if (con_timestamps && con_timestamps->integer && con.x == 0) {
@@ -1410,6 +1506,7 @@ void CL_ConsolePrint(char* txt) {
             con.text[y * con.linewidth + con.x] = (ColorIndex(COLOR_WHITE) << 8) | ' ';
             con.x++;
         }
+        con.pendingCol = con.x;
     }
 
     color = ColorIndex(COLOR_WHITE);
@@ -1460,7 +1557,7 @@ void CL_ConsolePrint(char* txt) {
     }
 
     if (con.pendingImage[0] && con.x == 0) {
-        Con_ReserveImage();
+        Con_AddImage();
     }
 
     if (con.current >= 0) {
@@ -2039,7 +2136,7 @@ static void Con_DrawSolidConsoleCNQ3(float frac, qboolean drawHelp) {
             break;
         }
         Con_DrawRowCNQ3(&m, x0, by, row + k, drawMark, markStartX, markStartY, markEndX, markEndY);
-        Con_DrawRowImage(row + k, by - m.asc, m.cellH, x0, limit - m.asc + m.cellH);
+        Con_DrawRowImage(row + k, by - m.asc, m.cellH, x0, m.adv, limit - m.asc + m.cellH);
         Con_DrawRowAvatar(row + k, by - m.asc, m.cellH, x0, m.adv);
     }
 
@@ -2058,7 +2155,7 @@ static void Con_DrawSolidConsoleCNQ3(float frac, qboolean drawHelp) {
             continue;
         }
         Con_DrawRowCNQ3(&m, x0, y + off, row, drawMark, markStartX, markStartY, markEndX, markEndY);
-        Con_DrawRowImage(row, y + off - m.asc, m.cellH, x0, limit - m.asc + m.cellH);
+        Con_DrawRowImage(row, y + off - m.asc, m.cellH, x0, m.adv, limit - m.asc + m.cellH);
         Con_DrawRowAvatar(row, y + off - m.asc, m.cellH, x0, m.adv);
     }
 
@@ -2204,7 +2301,7 @@ static void Con_DrawSolidConsole(float frac, qboolean drawHelp) {
                            CON_CELL_WIDTH * s * CON_FONT_SCALE, -1, NULL, 0);
 
         Con_RowLinks(text, con.linewidth, CON_CELL_WIDTH * s + con.xadjust, (float)y, m.adv, m.asc, m.cellH);
-        Con_DrawRowImage(row, y - m.asc, m.cellH, CON_CELL_WIDTH * s + con.xadjust, bottom);
+        Con_DrawRowImage(row, y - m.asc, m.cellH, CON_CELL_WIDTH * s + con.xadjust, m.adv, bottom);
         Con_DrawRowAvatar(row, y - m.asc, m.cellH, CON_CELL_WIDTH * s + con.xadjust, m.adv);
         re.SetColor(g_color_table[ColorIndex(currentColor)]);
     }
@@ -2464,6 +2561,7 @@ void Con_RunConsole(void) {
             con.displayFrac = con.finalFrac;
     }
 
+    Con_PlaceImages();
     Con_UpdateColors();
 }
 

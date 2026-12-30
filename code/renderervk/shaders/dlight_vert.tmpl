@@ -1,0 +1,61 @@
+#version 450
+
+layout(push_constant) uniform Transform {
+	mat4 mvp;
+	vec4 light;
+	vec4 light_color;
+};
+
+layout(location = 0) in vec3 in_position;
+#ifdef USE_NORMAL
+layout(location = 5) in vec3 in_normal;
+#endif
+layout(location = 8) in mat4 late_turn;
+
+layout(location = 0) out vec4 frag_color0;
+layout(location = 1) out vec2 frag_tex_coord0;
+
+out gl_PerVertex {
+	invariant vec4 gl_Position;
+#ifdef USE_CULL
+	float gl_CullDistance[6];
+#endif
+};
+
+void main() {
+	vec3 dist = light.xyz - in_position;
+	float radius = light.w;
+	float away = abs( dist.z );
+	float strength = 1.0;
+
+	if ( away >= radius * 0.5 ) {
+		strength = max( 2.0 * ( radius - away ) / radius, 0.0 );
+	}
+
+	gl_Position = late_turn * (mvp * vec4(in_position, 1.0));
+
+	frag_tex_coord0 = 0.5 + dist.xy / radius;
+
+#ifdef USE_CULL
+	gl_CullDistance[0] = frag_tex_coord0.x;
+	gl_CullDistance[1] = 1.0 - frag_tex_coord0.x;
+	gl_CullDistance[2] = frag_tex_coord0.y;
+	gl_CullDistance[3] = 1.0 - frag_tex_coord0.y;
+	gl_CullDistance[4] = radius - dist.z;
+	gl_CullDistance[5] = radius + dist.z;
+#endif
+
+#ifdef USE_NORMAL
+	if ( dot( dist, in_normal ) < 0.0 ) {
+#ifdef USE_CULL
+		for ( int i = 0; i < 6; i++ ) {
+			gl_CullDistance[i] = -1.0;
+		}
+#else
+		strength = 0.0;
+#endif
+	}
+#endif
+
+	frag_color0 = vec4( floor( min( light_color.rgb * strength, 1.0 ) * 255.0 ) / 255.0, 1.0 );
+}

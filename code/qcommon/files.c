@@ -1742,6 +1742,21 @@ long FS_ReadScriptFile(const char* qpath, void** buffer) {
 	return -1;
 }
 
+long FS_ReadOfficialFile(const char* qpath, void** buffer) {
+	searchpath_t* search;
+
+	if (!fs_searchpaths)
+		Com_Error(ERR_FATAL, "Filesystem call made without initialization");
+
+	for (search = fs_searchpaths; search; search = search->next) {
+		if (!search->forced && FS_IsOfficialSource(search) &&
+		    FS_FOpenFileReadDir(qpath, search, NULL, qfalse, qfalse) > 0)
+			return FS_ReadFileDir(qpath, search, qfalse, buffer);
+	}
+	*buffer = NULL;
+	return -1;
+}
+
 void FS_FreeFile(void* buffer) {
 	if (!fs_searchpaths) {
 		Com_Error(ERR_FATAL, "Filesystem call made without initialization");
@@ -1973,7 +1988,9 @@ static pack_t* FS_LoadZipFile(const char* zipfile, const char* basename) {
 	int err;
 	unz_global_info gi;
 	char filename_inzip[MAX_ZPATH];
-	unz_file_info file_info;
+	unz_directory_entry entry;
+	unsigned char* directory;
+	unsigned long at;
 	int i, len;
 	long hash;
 	int fs_numHeaderLongs;
@@ -1988,15 +2005,14 @@ static pack_t* FS_LoadZipFile(const char* zipfile, const char* basename) {
 	if (err != UNZ_OK)
 		return NULL;
 
+	directory = unzReadDirectory(uf);
 	len = 0;
-	unzGoToFirstFile(uf);
+	at = 0;
 	for (i = 0; i < gi.number_entry; i++) {
-		err = unzGetCurrentFileInfo(uf, &file_info, filename_inzip, sizeof(filename_inzip), NULL, 0, NULL, 0);
-		if (err != UNZ_OK) {
+		if (unzGetDirectoryEntry(uf, directory, &at, &entry) != UNZ_OK) {
 			break;
 		}
-		len += strlen(filename_inzip) + 1;
-		unzGoToNextFile(uf);
+		len += MIN(entry.name_length, sizeof(filename_inzip) - 1) + 1;
 	}
 
 	buildBuffer = Z_Malloc((gi.number_entry * sizeof(fileInPack_t)) + len);
@@ -2026,32 +2042,32 @@ static pack_t* FS_LoadZipFile(const char* zipfile, const char* basename) {
 
 	pack->handle = uf;
 	pack->numfiles = gi.number_entry;
-	unzGoToFirstFile(uf);
 
+	at = 0;
 	for (i = 0; i < gi.number_entry; i++) {
-		err = unzGetCurrentFileInfo(uf, &file_info, filename_inzip, sizeof(filename_inzip), NULL, 0, NULL, 0);
-		if (err != UNZ_OK) {
+		if (unzGetDirectoryEntry(uf, directory, &at, &entry) != UNZ_OK) {
 			break;
 		}
-		if (file_info.uncompressed_size > 0) {
-			fs_headerLongs[fs_numHeaderLongs++] = LittleLong(file_info.crc);
+		len = MIN(entry.name_length, sizeof(filename_inzip) - 1);
+		Com_Memcpy(filename_inzip, entry.name, len);
+		filename_inzip[len] = 0;
+		if (entry.uncompressed_size > 0) {
+			fs_headerLongs[fs_numHeaderLongs++] = LittleLong(entry.crc);
 		}
 		Q_strlwr(filename_inzip);
 		hash = FS_HashFileName(filename_inzip, pack->hashSize);
 		buildBuffer[i].name = namePtr;
 		strcpy(buildBuffer[i].name, filename_inzip);
 		namePtr += strlen(filename_inzip) + 1;
-		buildBuffer[i].pos = unzGetOffset(uf);
-		buildBuffer[i].len = file_info.uncompressed_size;
-		buildBuffer[i].csize = file_info.compressed_size;
-		if (unzGetCurrentFileOffset(uf, &buildBuffer[i].offset) != UNZ_OK) {
-			buildBuffer[i].offset = 0;
-		}
+		buildBuffer[i].pos = entry.pos;
+		buildBuffer[i].len = entry.uncompressed_size;
+		buildBuffer[i].csize = entry.compressed_size;
+		buildBuffer[i].offset = entry.offset;
 		buildBuffer[i].next = pack->hashTable[hash];
 		pack->hashTable[hash] = &buildBuffer[i];
-		unzGoToNextFile(uf);
 	}
 	pack->numfiles = i;
+	free(directory);
 
 	pack->checksum = Com_BlockChecksum(&fs_headerLongs[1], sizeof(*fs_headerLongs) * (fs_numHeaderLongs - 1));
 	pack->pure_checksum = Com_BlockChecksum(fs_headerLongs, sizeof(*fs_headerLongs) * fs_numHeaderLongs);
@@ -2183,9 +2199,12 @@ char** FS_ListFilteredFiles(const char* path, const char* extension, char* filte
 						continue;
 					nfiles = FS_AddFileToList(name, list, nfiles);
 				} else {
+					if (pathLength && Q_stricmpn(name, path, pathLength)) {
+						continue;
+					}
 					zpathLen = FS_ReturnPath(name, zpath, &depth);
 
-					if ((depth - pathDepth) > 2 || pathLength > zpathLen || Q_stricmpn(name, path, pathLength)) {
+					if ((depth - pathDepth) > 2 || pathLength > zpathLen) {
 						continue;
 					}
 

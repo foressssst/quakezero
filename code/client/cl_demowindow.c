@@ -50,16 +50,16 @@ typedef struct {
 } dwEvent_t;
 
 typedef struct {
-    volatile int heartbeat;
-    volatile int quit;
-    volatile int width;
-    volatile int height;
-    volatile int ready;
-    volatile int seq;
-    volatile int head;
-    volatile int tail;
-    volatile int load;
-    volatile int playing;
+    Q_ATOMIC int heartbeat;
+    Q_ATOMIC int quit;
+    Q_ATOMIC int width;
+    Q_ATOMIC int height;
+    Q_ATOMIC int ready;
+    Q_ATOMIC int seq;
+    Q_ATOMIC int head;
+    Q_ATOMIC int tail;
+    Q_ATOMIC int load;
+    Q_ATOMIC int playing;
     char demo[MAX_QPATH * 2];
     dwEvent_t ring[DW_RING];
     byte frames[2][DW_MAX_W * DW_MAX_H * 4];

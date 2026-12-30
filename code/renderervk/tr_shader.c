@@ -2047,6 +2047,12 @@ static void FixRenderCommandList( int newShader ) {
 				curCmd = (const void *)( (const polyVert_t *)( dt_cmd + 1 ) + dt_cmd->numVerts );
 				break;
 				}
+			case RC_DRAW_QUADS_2D:
+				{
+				const drawQuads2DCommand_t *dq_cmd = (const drawQuads2DCommand_t *)curCmd;
+				curCmd = (const void *)( (const quad2D_t *)( dq_cmd + 1 ) + dq_cmd->numQuads );
+				break;
+				}
 			case RC_DRAW_SURFS:
 				{
 				int i;
@@ -2271,16 +2277,21 @@ static qboolean EqualTCgen( int bundle, const shaderStage_t *st1, const shaderSt
 	return qtrue;
 }
 
+static qboolean StaysBefore( const shader_t *sorted, const shader_t *newShader ) {
+	if ( sorted->sort != newShader->sort ) {
+		return sorted->sort < newShader->sort ? qtrue : qfalse;
+	}
+	return !newShader->beforeWorld || sorted->beforeWorld ? qtrue : qfalse;
+}
+
 static void SortNewShader( void ) {
 	int		i;
-	float	sort;
 	shader_t	*newShader;
 
 	newShader = tr.shaders[ tr.numShaders - 1 ];
-	sort = newShader->sort;
 
 	for ( i = tr.numShaders - 2 ; i >= 0 ; i-- ) {
-		if ( tr.sortedShaders[ i ]->sort <= sort ) {
+		if ( StaysBefore( tr.sortedShaders[ i ], newShader ) ) {
 			break;
 		}
 		tr.sortedShaders[i+1] = tr.sortedShaders[i];
@@ -2306,6 +2317,7 @@ static shader_t *GeneratePermanentShader( void ) {
 	newShader = ri.Hunk_Alloc( sizeof( shader_t ), h_low );
 
 	*newShader = shader;
+	newShader->beforeWorld = tr.world && shader.sort == SS_OPAQUE && shader.lightmapIndex == LIGHTMAP_NONE ? qtrue : qfalse;
 
 	tr.shaders[ tr.numShaders ] = newShader;
 	newShader->index = tr.numShaders;
@@ -2851,14 +2863,6 @@ static shader_t *FinishShader( void ) {
 							if ( pStage->bundle[1].alphaGen == AGEN_SKIP && pStage->bundle[0].alphaGen == AGEN_SKIP ) {
 								pStage->tessFlags = TESS_ST0 | TESS_ST1;
 								def.shader_type = TYPE_MULTI_TEXTURE_MUL2_IDENTITY;
-							}
-						}
-						else if ( pStage->bundle[0].rgbGen == CGEN_IDENTITY_LIGHTING && pStage->bundle[1].rgbGen == CGEN_IDENTITY_LIGHTING && pStage->bundle[0].alphaGen == pStage->bundle[1].alphaGen ) {
-							if ( pStage->bundle[0].alphaGen == AGEN_SKIP || pStage->bundle[0].alphaGen == AGEN_IDENTITY ) {
-								pStage->tessFlags = TESS_ST0 | TESS_ST1;
-								def.shader_type = TYPE_MULTI_TEXTURE_MUL2_FIXED_COLOR;
-								def.color.rgb = tr.identityLightByte;
-								def.color.alpha = pStage->bundle[0].alphaGen == AGEN_IDENTITY ? 255 : tr.identityLightByte;
 							}
 						}
 					}

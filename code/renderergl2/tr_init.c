@@ -190,6 +190,8 @@ cvar_t* r_maxQueuedFrames;
 cvar_t* r_clear;
 cvar_t* r_swapInterval;
 cvar_t* r_textureMode;
+cvar_t* r_textureSharpness;
+cvar_t* r_hdIcons;
 cvar_t* r_offsetFactor;
 cvar_t* r_offsetUnits;
 cvar_t* r_gamma;
@@ -1237,6 +1239,10 @@ void R_Register(void) {
     r_finish = ri.Cvar_Get("r_finish", "0", CVAR_ARCHIVE);
     r_maxQueuedFrames = ri.Cvar_Get("r_maxQueuedFrames", "0", CVAR_ARCHIVE | CVAR_USERSAVE);
     r_textureMode = ri.Cvar_Get("r_textureMode", "GL_LINEAR_MIPMAP_LINEAR", CVAR_ARCHIVE | CVAR_USERSAVE);
+    r_textureSharpness = ri.Cvar_Get("r_textureSharpness", "0", CVAR_ARCHIVE | CVAR_USERSAVE);
+    ri.Cvar_CheckRange(r_textureSharpness, 0, 2, qfalse);
+    r_hdIcons = ri.Cvar_Get("r_hdIcons", "0", CVAR_ARCHIVE | CVAR_USERSAVE | CVAR_LATCH);
+    ri.Cvar_CheckRange(r_hdIcons, 0, 1, qtrue);
 #ifdef __EMSCRIPTEN__
     r_swapInterval = ri.Cvar_Get("r_swapInterval", "1",
                                  CVAR_ARCHIVE | CVAR_LATCH);

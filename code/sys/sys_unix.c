@@ -331,20 +331,17 @@ char* Sys_MicrosoftStorePath(void) {
 }
 
 unsigned long sys_timeBase = 0;
-int curtime;
 int Sys_Milliseconds(void) {
-    struct timeval tp;
+    struct timespec now;
 
-    gettimeofday(&tp, NULL);
+    clock_gettime(CLOCK_MONOTONIC, &now);
 
     if (!sys_timeBase) {
-        sys_timeBase = tp.tv_sec;
-        return tp.tv_usec / 1000;
+        sys_timeBase = now.tv_sec;
+        return now.tv_nsec / 1000000;
     }
 
-    curtime = (tp.tv_sec - sys_timeBase) * 1000 + tp.tv_usec / 1000;
-
-    return curtime;
+    return (now.tv_sec - sys_timeBase) * 1000 + now.tv_nsec / 1000000;
 }
 
 qboolean Sys_SleepMicroseconds(int64_t usec) {
@@ -353,6 +350,11 @@ qboolean Sys_SleepMicroseconds(int64_t usec) {
     if (usec <= 0) {
         return qfalse;
     }
+#ifdef __APPLE__
+    if (Sys_SleepInRunLoop(usec)) {
+        return qtrue;
+    }
+#endif
     ts.tv_sec = (time_t)(usec / 1000000);
     ts.tv_nsec = (long)(usec % 1000000) * 1000L;
     return nanosleep(&ts, NULL) == 0 ? qtrue : qfalse;
@@ -677,6 +679,16 @@ void Sys_Beep(void) {
 
 qboolean Sys_LowPhysicalMemory(void) {
     return qfalse;
+}
+
+void* Sys_ReserveMemory(size_t size) {
+    void* data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+
+    return data == MAP_FAILED ? NULL : data;
+}
+
+qboolean Sys_CommitMemory(void* data, size_t size) {
+    return qtrue;
 }
 
 qboolean Sys_PathIsDir(const char* path) {

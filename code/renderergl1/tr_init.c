@@ -66,6 +66,7 @@ cvar_t	*r_fastSkyColor;
 cvar_t	*r_prefetchTextures;
 cvar_t	*r_maxQueuedFrames;
 cvar_t	*r_lowLatency;
+cvar_t	*r_lateTurn;
 cvar_t	*r_drawSkyFloor;
 cvar_t	*r_neatsky;
 cvar_t	*r_drawSun;
@@ -155,6 +156,8 @@ cvar_t	*r_shownormals;
 cvar_t	*r_finish;
 cvar_t	*r_clear;
 cvar_t	*r_textureMode;
+cvar_t	*r_textureSharpness;
+cvar_t	*r_hdIcons;
 cvar_t	*r_offsetFactor;
 cvar_t	*r_offsetUnits;
 cvar_t	*r_gamma;
@@ -205,6 +208,7 @@ static char gl_extensions[ 32768 ];
 	QGL_FBO_OPT_PROCS;
 	QGL_GLSL_PROCS;
 	QGL_ARB_SYNC_PROCS;
+	QGL_ARB_TIMER_PROCS;
 #undef GLE
 
 typedef struct {
@@ -221,6 +225,7 @@ static sym_t fbo_procs[] = { QGL_FBO_PROCS };
 static sym_t fbo_opt_procs[] = { QGL_FBO_OPT_PROCS };
 static sym_t glsl_procs[] = { QGL_GLSL_PROCS };
 static sym_t sync_procs[] = { QGL_ARB_SYNC_PROCS };
+static sym_t timer_procs[] = { QGL_ARB_TIMER_PROCS };
 #undef GLE
 
 static const char *R_ResolveSymbols( sym_t *syms, int count )
@@ -521,6 +526,13 @@ static void R_InitExtensions( void )
 			if ( R_ResolveSymbols( sync_procs, ARRAY_LEN( sync_procs ) ) )
 			{
 				qglFenceSync = NULL;
+			}
+		}
+		if ( R_HaveExtension( "GL_ARB_timer_query" ) || major > 3 || ( major == 3 && minor >= 3 ) )
+		{
+			if ( R_ResolveSymbols( timer_procs, ARRAY_LEN( timer_procs ) ) )
+			{
+				qglQueryCounter = NULL;
 			}
 		}
 	}
@@ -1300,6 +1312,10 @@ static void R_Register( void )
 
 	r_maxQueuedFrames = ri.Cvar_Get( "r_maxQueuedFrames", "0", CVAR_ARCHIVE | CVAR_USERSAVE );
 
+	r_lateTurn = ri.Cvar_Get( "r_lateTurn", "0", CVAR_ARCHIVE_ND );
+	RI_Cvar_CheckRange( r_lateTurn, "0", "1", CV_INTEGER );
+	ri.Cvar_SetDescription( r_lateTurn, "Reflex 2 (Windows only). Quake Zero applies the latest mouse input to the view just before submitting each frame to the GPU. Works on any GPU. Shooting and movement are unchanged." );
+
 	r_lowLatency = ri.Cvar_Get( "r_lowLatency", "1", CVAR_ARCHIVE_ND | CVAR_USERSAVE );
 	RI_Cvar_CheckRange( r_lowLatency, "0", "2", CV_INTEGER );
 	ri.Cvar_SetDescription( r_lowLatency, "Low latency mode:\n" \
@@ -1320,8 +1336,12 @@ static void R_Register( void )
 	ri.Cvar_Get( "r_measureOverdraw", "0", CVAR_CHEAT );
 	ri.Cvar_Get( "r_noFastRestart", "0", CVAR_ARCHIVE );
 	r_showSmp = ri.Cvar_Get( "r_showSmp", "0", CVAR_CHEAT );
+#ifdef _WIN32
+	r_smp = ri.Cvar_Get( "r_smp", "1", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE );
+#else
 	r_smp = ri.Cvar_Get( "r_smp", "0", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE );
-	ri.Cvar_SetDescription( r_smp, "Multithreaded rendering: the previous frame is drawn on its own thread while the next one is prepared. Adds one frame of latency. Requires vid_restart." );
+#endif
+	ri.Cvar_SetDescription( r_smp, "Render on a separate thread while the game prepares the next frame. The game times the start of each frame to minimize added latency. Requires vid_restart." );
 	ri.Cvar_Get( "r_verbose", "0", CVAR_CHEAT );
 
 	ri.Cmd_AddCommand( "imagelist", R_ImageList_f );
@@ -1488,6 +1508,13 @@ static void R_Register( void )
 	ri.Cvar_SetDescription( r_dlightBacks, "Whether or not dynamic lights should light up back-face culled geometry, affects only VQ3 dynamic lights." );
 	r_finish = ri.Cvar_Get( "r_finish", "0", CVAR_ARCHIVE );
 	ri.Cvar_SetDescription( r_finish, "Force a glFinish call after rendering a scene." );
+	r_textureSharpness = ri.Cvar_Get( "r_textureSharpness", "0", CVAR_ARCHIVE | CVAR_USERSAVE );
+	RI_Cvar_CheckRange( r_textureSharpness, "0", "2", CV_FLOAT );
+	ri.Cvar_SetDescription( r_textureSharpness, "Sharpen distant textures. 0 matches Quake Live. Higher values can cause more shimmering as you move." );
+	RI_Cvar_SetGroup( r_textureSharpness, CVG_RENDERER );
+	r_hdIcons = ri.Cvar_Get( "r_hdIcons", "0", CVAR_ARCHIVE | CVAR_USERSAVE | CVAR_LATCH );
+	RI_Cvar_CheckRange( r_hdIcons, "0", "1", CV_INTEGER );
+	ri.Cvar_SetDescription( r_hdIcons, "Generate higher-resolution weapon, item, and medal icons from your Quake Live files. Requires vid_restart." );
 	r_textureMode = ri.Cvar_Get( "r_textureMode", "GL_LINEAR_MIPMAP_LINEAR", CVAR_ARCHIVE | CVAR_USERSAVE );
 	ri.Cvar_SetDescription( r_textureMode, "Texture interpolation mode:\n GL_NEAREST: Nearest neighbor interpolation and will therefore appear similar to Quake II except with the added colored lighting\n GL_LINEAR: Linear interpolation and will appear to blend in objects that are closer than the resolution that the textures are set as\n GL_NEAREST_MIPMAP_NEAREST: Nearest neighbor interpolation with mipmapping for bilinear hardware, mipmapping will blend objects that are farther away than the resolution that they are set as\n GL_LINEAR_MIPMAP_NEAREST: Linear interpolation with mipmapping for bilinear hardware\n GL_NEAREST_MIPMAP_LINEAR: Nearest neighbor interpolation with mipmapping for trilinear hardware\n GL_LINEAR_MIPMAP_LINEAR: Linear interpolation with mipmapping for trilinear hardware" );
 	RI_Cvar_SetGroup( r_textureMode, CVG_RENDERER );
@@ -1930,6 +1957,7 @@ refexport_t *GetRefAPI ( int apiVersion, refimport_t *rimp ) {
 	re.BeginFrame = RE_BeginFrame;
 	re.EndFrame = RE_EndFrame;
 	re.LowLatencyWait = RE_LowLatencyWait;
+	re.FrameStats = RE_FrameStats;
 
 	re.MarkFragments = R_MarkFragments;
 	re.LerpTag = R_LerpTag;

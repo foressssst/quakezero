@@ -20,6 +20,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "tr_local.h"
+#include "../renderercommon/tr_lateturn.h"
 
 backEndData_t	*backEndData;
 backEndData_t	*backEndDatas[SMP_FRAMES];
@@ -486,6 +487,23 @@ static qboolean RB_SpritesMerge( const shader_t *shader, int entityNum, int oldE
 	return a->reType == RT_SPRITE && b->reType == RT_SPRITE && a->shaderTime == b->shaderTime && a->renderfx == b->renderfx;
 }
 
+static qboolean RB_StaysOnScreen( int entityNum ) {
+	return entityNum >= 0 && entityNum != REFENTITYNUM_WORLD && ( backEnd.refdef.entities[entityNum].e.renderfx & RF_STAYS_ON_SCREEN );
+}
+
+static const viewParms_t *RB_EntityView( void ) {
+	return ( backEnd.currentEntity->e.renderfx & RF_STAYS_ON_SCREEN ) ? &backEnd.stillParms : &backEnd.viewParms;
+}
+
+static qboolean RB_DrawnInWorld( int entityNum ) {
+	return entityNum == REFENTITYNUM_WORLD || backEnd.refdef.entities[entityNum].e.reType != RT_MODEL;
+}
+
+static qboolean RB_SharesMatrix( int entityNum, int oldEntityNum ) {
+	return oldEntityNum != -1 && RB_DrawnInWorld( entityNum ) && RB_DrawnInWorld( oldEntityNum ) &&
+		RB_StaysOnScreen( entityNum ) == RB_StaysOnScreen( oldEntityNum );
+}
+
 static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	shader_t		*shader, *oldShader;
 	int				fogNum;
@@ -524,7 +542,8 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 		R_DecomposeSort( drawSurf->sort, &entityNum, &shader, &fogNum, &dlighted );
 
 		if ( ( (oldSort ^ drawSurf->sort ) & ~QSORT_REFENTITYNUM_MASK ) ||
-			!( shader->entityMergable || RB_SpritesMerge( shader, entityNum, oldEntityNum ) ) ) {
+			!( shader->entityMergable || RB_SpritesMerge( shader, entityNum, oldEntityNum ) ) ||
+			RB_StaysOnScreen( entityNum ) != RB_StaysOnScreen( oldEntityNum ) ) {
 			if ( oldShader != NULL ) {
 				RB_EndSurface();
 			}
@@ -549,13 +568,17 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 		oldSort = drawSurf->sort;
 
 		if ( entityNum != oldEntityNum ) {
+			const qboolean sameMatrix = RB_SharesMatrix( entityNum, oldEntityNum );
+
 			depthRange = isCrosshair = qfalse;
 
 			if ( entityNum != REFENTITYNUM_WORLD ) {
 				backEnd.currentEntity = &backEnd.refdef.entities[entityNum];
 				backEnd.refdef.floatTime = originalTime - (double)backEnd.currentEntity->e.shaderTime;
 
-				R_RotateForEntity( backEnd.currentEntity, &backEnd.viewParms, &backEnd.or );
+				if ( !sameMatrix ) {
+					R_RotateForEntity( backEnd.currentEntity, RB_EntityView(), &backEnd.or );
+				}
 #ifdef USE_LEGACY_DLIGHTS
 #ifdef USE_PMLIGHT
 				if ( !R_GetDlightMode() )
@@ -584,7 +607,9 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 
 			tess.shaderTime = backEnd.refdef.floatTime - tess.shader->timeOffset;
 
-			qglLoadMatrixf( backEnd.or.modelMatrix );
+			if ( !sameMatrix ) {
+				qglLoadMatrixf( backEnd.or.modelMatrix );
+			}
 
 			if (oldDepthRange != depthRange || wasCrosshair != isCrosshair)
 			{
@@ -708,7 +733,7 @@ static void RB_RenderLitSurfList( dlight_t* dl ) {
 
 				backEnd.refdef.floatTime = originalTime - (double)backEnd.currentEntity->e.shaderTime;
 
-				R_RotateForEntity( backEnd.currentEntity, &backEnd.viewParms, &backEnd.or );
+				R_RotateForEntity( backEnd.currentEntity, RB_EntityView(), &backEnd.or );
 
 				if ( backEnd.currentEntity->e.renderfx & RF_DEPTHHACK ) {
 					depthRange = qtrue;
@@ -885,6 +910,33 @@ static const void *RB_SetColor( const void *data ) {
 	backEnd.color2D.rgba[3] = cmd->color[3] * 255;
 
 	return (const void *)(cmd + 1);
+}
+
+static const void *RB_DrawQuads2D( const void *data ) {
+	const drawQuads2DCommand_t *cmd = (const drawQuads2DCommand_t *)data;
+	const quad2D_t *quads = (const quad2D_t *)( cmd + 1 );
+
+	if ( cmd->shader != tess.shader ) {
+		RB_EndSurface();
+		RB_SetGL2D();
+		backEnd.currentEntity = &backEnd.entity2D;
+		RB_BeginSurface( cmd->shader, 0 );
+	}
+
+#ifdef USE_VBO
+	VBO_UnBind();
+#endif
+
+	RB_SetGL2D();
+
+#ifdef USE_FBO
+	R_BloomScreen();
+#endif
+
+	RB_AddQuads2D( quads, cmd->numQuads );
+	backEnd.color2D.u32 = ~0U;
+
+	return (const void *)( quads + cmd->numQuads );
 }
 
 static const void *RB_DrawTriangles2D( const void *data ) {
@@ -1065,6 +1117,24 @@ static void RB_DebugGraphics( void ) {
 	ri.CM_DrawDebugSurface( RB_DebugPolygon );
 }
 
+static void RB_LateTurn( void ) {
+	viewParms_t *view = &backEnd.viewParms;
+	vec3_t axis[3];
+
+	backEnd.stillParms = *view;
+	if ( view->portalView != PV_NONE || tr.needScreenMap ) {
+		backEnd.turnBlocked = qtrue;
+	}
+	if ( backEnd.turnBlocked || view->lateTurn.guard <= 0.0f || view->projectionMatrix[12] != 0.0f ) {
+		return;
+	}
+	backEnd.timer.turn = ri.Microseconds();
+	if ( R_LateTurnAxis( &view->lateTurn, view->or.axis, axis ) ) {
+		AxisCopy( axis, view->or.axis );
+		R_ViewerMatrix( &view->or, view->world.modelMatrix );
+	}
+}
+
 static const void *RB_DrawSurfs( const void *data ) {
 	const drawSurfsCommand_t *cmd;
 
@@ -1074,6 +1144,7 @@ static const void *RB_DrawSurfs( const void *data ) {
 
 	backEnd.refdef = cmd->refdef;
 	backEnd.viewParms = cmd->viewParms;
+	RB_LateTurn();
 
 #ifdef USE_VBO
 	VBO_UnBind();
@@ -1117,10 +1188,103 @@ static const void *RB_DrawSurfs( const void *data ) {
 	return (const void *)(cmd + 1);
 }
 
+static void RB_FrameTimerRead( void ) {
+	frameTimer_t *timer = &backEnd.timer;
+	frameTimes_t *f;
+	uint64_t start, end;
+	int64_t done;
+	GLint ready;
+	int i;
+
+	for ( i = 0; i < MAX_FRAME_TIMERS; i++ ) {
+		f = &timer->frames[ ( timer->next + i ) % MAX_FRAME_TIMERS ];
+		if ( !f->pending ) {
+			continue;
+		}
+		ready = 0;
+		qglGetQueryObjectiv( f->queries[1], GL_QUERY_RESULT_AVAILABLE, &ready );
+		if ( !ready ) {
+			return;
+		}
+		qglGetQueryObjectui64v( f->queries[0], GL_QUERY_RESULT, &start );
+		qglGetQueryObjectui64v( f->queries[1], GL_QUERY_RESULT, &end );
+		f->pending = qfalse;
+
+		timer->gpuUs = (int)( ( end - start ) / 1000 );
+		done = timer->hostUs + (int64_t)( end / 1000 ) - timer->deviceUs;
+		timer->latencyUs = f->input && done > f->input ? (int)MIN( done - f->input, 1000000 ) : 0;
+		timer->turnUs = f->turn && done > f->turn ? (int)MIN( done - f->turn, 1000000 ) : timer->latencyUs;
+	}
+}
+
+static void RB_FrameTimerStart( void ) {
+	frameTimer_t *timer = &backEnd.timer;
+	int64_t before, ticks;
+
+	timer->running = qfalse;
+	timer->turn = 0;
+	timer->draws = 0;
+	timer->indexes = 0;
+
+	if ( !tr.frameStatsWanted || !qglQueryCounter ) {
+		return;
+	}
+	if ( !timer->frames[0].queries[0] ) {
+		int i;
+
+		for ( i = 0; i < MAX_FRAME_TIMERS; i++ ) {
+			qglGenQueries( 2, timer->frames[i].queries );
+		}
+	}
+
+	RB_FrameTimerRead();
+	if ( timer->frames[ timer->next ].pending ) {
+		return;
+	}
+
+	before = ri.Microseconds();
+	if ( before - timer->hostUs > 1000000 ) {
+		qglGetInteger64v( GL_TIMESTAMP, &ticks );
+		timer->hostUs = ( before + ri.Microseconds() ) / 2;
+		timer->deviceUs = ticks / 1000;
+	}
+	qglQueryCounter( timer->frames[ timer->next ].queries[0], GL_TIMESTAMP );
+	timer->running = qtrue;
+}
+
+static void RB_FrameTimerEnd( void ) {
+	frameTimer_t *timer = &backEnd.timer;
+	frameTimes_t *f = &timer->frames[ timer->next ];
+
+	if ( !timer->running ) {
+		return;
+	}
+	qglQueryCounter( f->queries[1], GL_TIMESTAMP );
+	f->input = timer->input;
+	f->turn = timer->turn;
+	f->pending = qtrue;
+	timer->next = ( timer->next + 1 ) % MAX_FRAME_TIMERS;
+	timer->running = qfalse;
+}
+
+static void RB_FrameTimerDone( void ) {
+	int i;
+
+	if ( qglDeleteQueries && backEnd.timer.frames[0].queries[0] ) {
+		for ( i = 0; i < MAX_FRAME_TIMERS; i++ ) {
+			qglDeleteQueries( 2, backEnd.timer.frames[i].queries );
+		}
+	}
+	Com_Memset( &backEnd.timer, 0, sizeof( backEnd.timer ) );
+}
+
 static const void *RB_DrawBuffer( const void *data ) {
 	const drawBufferCommand_t	*cmd;
 
 	cmd = (const drawBufferCommand_t *)data;
+
+	backEnd.turnBlocked = qfalse;
+	RB_FrameTimerStart();
 
 #ifdef USE_FBO
 	if ( fboEnabled ) {
@@ -1283,6 +1447,7 @@ static const void *RB_FinishBloom( const void *data )
 static const void *RB_SwapBuffers( const void *data ) {
 
 	const swapBuffersCommand_t	*cmd;
+	int64_t start;
 
 	RB_EndSurface();
 
@@ -1379,6 +1544,7 @@ static const void *RB_SwapBuffers( const void *data ) {
 		}
 	}
 
+	backEnd.timer.waitUs = 0;
 	if ( r_maxQueuedFrames->integer > 0 && qglFenceSync ) {
 		int depth = r_maxQueuedFrames->integer;
 		int slot;
@@ -1388,14 +1554,19 @@ static const void *RB_SwapBuffers( const void *data ) {
 		}
 		slot = backEnd.fenceIndex % depth;
 		if ( backEnd.frameFences[slot] ) {
+			start = ri.Microseconds();
 			qglClientWaitSync( backEnd.frameFences[slot], GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000 );
+			backEnd.timer.waitUs = (int)( ri.Microseconds() - start );
 			qglDeleteSync( backEnd.frameFences[slot] );
 		}
 		backEnd.frameFences[slot] = qglFenceSync( GL_SYNC_GPU_COMMANDS_COMPLETE, 0 );
 		backEnd.fenceIndex++;
 	}
 
+	RB_FrameTimerEnd();
+	start = ri.Microseconds();
 	GLimp_EndFrame();
+	backEnd.timer.presentUs = (int)( ri.Microseconds() - start );
 
 #ifdef USE_FBO
 	FBO_BindMain();
@@ -1405,8 +1576,6 @@ static const void *RB_SwapBuffers( const void *data ) {
 	backEnd.doneBloom = qfalse;
 	backEnd.doneSurfaces = qfalse;
 	backEnd.drawConsole = qfalse;
-
-	r_anaglyphMode->modified = qfalse;
 
 	return (const void *)(cmd + 1);
 }
@@ -1418,6 +1587,7 @@ void RB_ExecuteRenderCommands( const backEndData_t *frame ) {
 	backEnd.frameCount = frame->frameCount;
 	backEnd.frameSceneNum = frame->frameSceneNum;
 	backEnd.frameHasWorld = frame->frameHasWorld;
+	backEnd.timer.input = frame->inputTime;
 
 	glState.finishCalled = qfalse;
 	backEnd.doneBloom = qfalse;
@@ -1441,6 +1611,9 @@ void RB_ExecuteRenderCommands( const backEndData_t *frame ) {
 			break;
 		case RC_DRAW_TRIS_2D:
 			data = RB_DrawTriangles2D( data );
+			break;
+		case RC_DRAW_QUADS_2D:
+			data = RB_DrawQuads2D( data );
 			break;
 		case RC_DRAW_SURFS:
 			data = RB_DrawSurfs( data );
@@ -1481,6 +1654,7 @@ void RB_ExecuteRenderCommands( const backEndData_t *frame ) {
 void RB_ClearFrameFences( void ) {
 	int i;
 
+	RB_FrameTimerDone();
 	for ( i = 0; i < MAX_FRAME_FENCES; i++ ) {
 		if ( backEnd.frameFences[i] && qglDeleteSync ) {
 			qglDeleteSync( backEnd.frameFences[i] );
@@ -1495,10 +1669,10 @@ void RB_ClearFrameFences( void ) {
 	backEnd.pacingDelay = 0.0f;
 }
 
-void RE_LowLatencyWait( void ) {
+static void RB_PacingWait( void ) {
 	int64_t now, end;
 
-	if ( !r_lowLatency->integer || backEnd.pacingDelay < 50.0f || RI_CL_IsMinimized() ) {
+	if ( backEnd.pacingDelay < 50.0f ) {
 		return;
 	}
 	now = ri.Microseconds();
@@ -1508,4 +1682,14 @@ void RE_LowLatencyWait( void ) {
 	}
 	while ( ri.Microseconds() < end ) {
 	}
+}
+
+void RE_LowLatencyWait( void ) {
+	if ( r_lowLatency->integer && !RI_CL_IsMinimized() ) {
+		if ( glConfig.smpActive ) {
+			R_SmpInputWait();
+		}
+		RB_PacingWait();
+	}
+	tr.inputTime = ri.Microseconds();
 }

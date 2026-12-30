@@ -214,7 +214,7 @@ void RB_BeginSurface( shader_t *shader, int fogNum ) {
 
 #ifdef USE_TESS_NEEDS_NORMAL
 #ifdef USE_PMLIGHT
-	tess.needsNormal = state->needsNormal || tess.dlightPass || r_shownormals->integer;
+	tess.needsNormal = state->needsNormal || tess.dlightPass || r_shownormals->integer || !r_dlightBacks->integer;
 #else
 	tess.needsNormal = state->needsNormal || r_shownormals->integer;
 #endif
@@ -226,6 +226,7 @@ void RB_BeginSurface( shader_t *shader, int fogNum ) {
 
 	tess.numIndexes = 0;
 	tess.numVertexes = 0;
+	tess.mesh = NULL;
 	tess.shader = state;
 	tess.fogNum = fogNum;
 
@@ -282,167 +283,59 @@ static void DrawMultitextured( const shaderCommands_t *input, int stage ) {
 }
 #endif
 
-#ifdef USE_LEGACY_DLIGHTS
-#ifdef USE_VULKAN
-static qboolean ProjectDlightTexture( void ) {
-#else
-static void ProjectDlightTexture( void ) {
-#endif
-	int		i, l;
-	vec3_t	origin;
-	float	*texCoords;
-	byte	*colors;
-	byte	clipBits[SHADER_MAX_VERTEXES];
-#ifdef USE_VULKAN
-	uint32_t pipeline;
-	qboolean rebindIndex = qfalse;
-#else
-	float	texCoordsArray[SHADER_MAX_VERTEXES][2];
-	byte	colorArray[SHADER_MAX_VERTEXES][4];
-#endif
-	glIndex_t hitIndexes[SHADER_MAX_INDEXES];
-	int		numIndexes;
-	float	scale;
-	float	radius;
-	float	modulate = 0.0f;
-	const dlight_t *dl;
-
-	if ( !backEnd.refdef.num_dlights ) {
-#ifdef USE_VULKAN
-		return rebindIndex;
-#else
-		return;
-#endif
+static cullType_t RB_CullForView( cullType_t cull ) {
+	if ( backEnd.viewParms.portalView == PV_MIRROR ) {
+		switch ( cull ) {
+			case CT_FRONT_SIDED: return CT_BACK_SIDED;
+			case CT_BACK_SIDED: return CT_FRONT_SIDED;
+			default: break;
+		}
 	}
+	return cull;
+}
+
+#ifdef USE_LEGACY_DLIGHTS
+static void ProjectDlightTexture( void ) {
+	const cullType_t cull = RB_CullForView( tess.shader->cullType );
+	const int backs = r_dlightBacks->integer ? 0 : 1;
+	qboolean bound = qfalse;
+	int l;
 
 	for ( l = 0 ; l < backEnd.refdef.num_dlights ; l++ ) {
+		const dlight_t *dl = &backEnd.refdef.dlights[l];
 
 		if ( !( tess.dlightBits & ( 1 << l ) ) ) {
 			continue;
 		}
 
-#ifdef USE_VULKAN
-		texCoords = (float*)&tess.svars.texcoords[0][0];
-		tess.svars.texcoordPtr[0] = tess.svars.texcoords[0];
-		colors = tess.svars.colors[0][0].rgba;
-#else
-		texCoords = texCoordsArray[0];
-		colors = colorArray[0];
-#endif
-
-		dl = &backEnd.refdef.dlights[l];
-		VectorCopy( dl->transformed, origin );
-		radius = dl->radius;
-		scale = 1.0f / radius;
-
-		for ( i = 0 ; i < tess.numVertexes ; i++, texCoords += 2, colors += 4 ) {
-			int		clip = 0;
-			vec3_t	dist;
-
-			VectorSubtract( origin, tess.xyz[i], dist );
-
-			backEnd.pc.c_dlightVertexes++;
-
-			texCoords[0] = 0.5f + dist[0] * scale;
-			texCoords[1] = 0.5f + dist[1] * scale;
-
-			if ( !r_dlightBacks->integer &&
-					( dist[0] * tess.normal[i][0] +
-					dist[1] * tess.normal[i][1] +
-					dist[2] * tess.normal[i][2] ) < 0.0f ) {
-				clip = 63;
-			} else {
-				if ( texCoords[0] < 0.0f ) {
-					clip |= 1;
-				} else if ( texCoords[0] > 1.0f ) {
-					clip |= 2;
-				}
-				if ( texCoords[1] < 0.0f ) {
-					clip |= 4;
-				} else if ( texCoords[1] > 1.0f ) {
-					clip |= 8;
-				}
-
-				if ( dist[2] > radius ) {
-					clip |= 16;
-					modulate = 0.0f;
-				} else if ( dist[2] < -radius ) {
-					clip |= 32;
-					modulate = 0.0f;
-				} else {
-					dist[2] = fabsf( dist[2] );
-					if ( dist[2] < radius * 0.5f ) {
-						modulate = 1.0 * 255.0;
-					} else {
-						modulate = 2.0f * (radius - dist[2]) * scale * 255.0;
-					}
-				}
-			}
-			clipBits[i] = clip;
-			colors[0] = dl->color[0] * modulate;
-			colors[1] = dl->color[1] * modulate;
-			colors[2] = dl->color[2] * modulate;
-			colors[3] = 255;
-		}
-
-		numIndexes = 0;
-		for ( i = 0 ; i < tess.numIndexes ; i += 3 ) {
-			glIndex_t a, b, c;
-
-			a = tess.indexes[i];
-			b = tess.indexes[i+1];
-			c = tess.indexes[i+2];
-			if ( clipBits[a] & clipBits[b] & clipBits[c] ) {
-				continue;
-			}
-			hitIndexes[numIndexes] = a;
-			hitIndexes[numIndexes+1] = b;
-			hitIndexes[numIndexes+2] = c;
-			numIndexes += 3;
-		}
-
-		if ( numIndexes == 0 ) {
+#ifdef USE_VBO
+		if ( tess.vboIndex && !VBO_SelectLight( dl->transformed, dl->radius ) ) {
 			continue;
 		}
-
-#ifndef USE_VULKAN
-		GL_ClientState( 1, CLS_NONE );
-		GL_ClientState( 0, CLS_TEXCOORD_ARRAY | CLS_COLOR_ARRAY );
-
-		qglTexCoordPointer( 2, GL_FLOAT, 0, texCoordsArray[0] );
-		qglColorPointer( 4, GL_UNSIGNED_BYTE, 0, colorArray );
 #endif
 
-		GL_Bind( tr.dlightImage );
-
-#ifdef USE_VULKAN
-		if ( numIndexes != tess.numIndexes ) {
-			rebindIndex = qtrue;
-		}
-		pipeline = vk.dlight_pipelines[dl->additive > 0 ? 1 : 0][tess.shader->cullType][tess.shader->polygonOffset];
-		vk_bind_pipeline( pipeline );
-		vk_bind_index_ext( numIndexes, hitIndexes );
-		vk_bind_geometry( TESS_RGBA0 | TESS_ST0 );
-		vk_draw_geometry( DEPTH_RANGE_NORMAL, qtrue );
-#else
-
-		if ( dl->additive ) {
-			GL_State( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHFUNC_EQUAL );
-		} else {
-			GL_State( GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ONE | GLS_DEPTHFUNC_EQUAL );
+		if ( !bound ) {
+			GL_Bind( tr.dlightImage );
+			if ( backs ) {
+				vk_bind_geometry( TESS_NNN );
+			}
+			bound = qtrue;
 		}
 
-		R_DrawElements( numIndexes, hitIndexes );
-#endif
-		backEnd.pc.c_totalIndexes += numIndexes;
-		backEnd.pc.c_dlightIndexes += numIndexes;
+		vk_bind_pipeline( vk.dlight_pipelines[backs][dl->additive > 0 ? 1 : 0][cull][tess.shader->polygonOffset] );
+		vk_push_light( dl->transformed, dl->radius, dl->color );
+		vk_draw_geometry( tess.depthRange, qtrue );
+
+		backEnd.pc.c_totalIndexes += tess.numIndexes;
+		backEnd.pc.c_dlightIndexes += tess.numIndexes;
 	}
 
-#ifdef USE_VULKAN
-	return rebindIndex;
+#ifdef USE_VBO
+	if ( tess.vboIndex ) {
+		VBO_SelectAll();
+	}
 #endif
 }
-
 #endif
 
 uint32_t VK_PushUniform( const vkUniform_t *uniform );
@@ -450,15 +343,12 @@ void VK_SetFogParams( vkUniform_t *uniform, int *fogStage );
 static vkUniform_t uniform;
 
 #ifdef USE_VULKAN
-static void RB_FogPass( qboolean rebindIndex ) {
-	uint32_t pipeline = vk.fog_pipelines[tess.shader->fogPass - 1][tess.shader->cullType][tess.shader->polygonOffset];
+static void RB_FogPass( void ) {
+	uint32_t pipeline = vk.fog_pipelines[tess.shader->fogPass - 1][RB_CullForView( tess.shader->cullType )][tess.shader->polygonOffset];
 #ifdef USE_FOG_ONLY
 	int fog_stage;
 
 	vk_bind_pipeline( pipeline );
-	if ( rebindIndex ) {
-		vk_bind_index();
-	}
 	VK_SetFogParams( &uniform, &fog_stage );
 	VK_PushUniform( &uniform );
 	vk_update_descriptor( VK_DESC_FOG_ONLY, tr.fogImage->descriptor );
@@ -476,9 +366,6 @@ static void RB_FogPass( qboolean rebindIndex ) {
 	GL_Bind( tr.fogImage );
 
 	vk_bind_pipeline( pipeline );
-	if ( rebindIndex ) {
-		vk_bind_index();
-	}
 	vk_bind_geometry( TESS_ST0 | TESS_RGBA0 );
 	vk_draw_geometry( DEPTH_RANGE_NORMAL, qtrue );
 #endif
@@ -716,7 +603,7 @@ void R_ComputeTexCoords( const int b, const textureBundle_t *bundle ) {
 		src = tess.texCoords00;
 		break;
 	case TCGEN_TEXTURE:
-		src = tess.texCoords[0];
+		src = tess.mesh ? (vec2_t *)( (byte *)tess.mesh + tess.mesh->ofsSt ) : tess.texCoords[0];
 		break;
 	case TCGEN_LIGHTMAP:
 		src = tess.texCoords[1];
@@ -1057,14 +944,7 @@ void VK_LightingPass( void )
 	if ( uniform_offset == ~0 )
 		return;
 
-	cull = tess.shader->cullType;
-	if ( backEnd.viewParms.portalView == PV_MIRROR ) {
-		switch ( cull ) {
-			case CT_FRONT_SIDED: cull = CT_BACK_SIDED; break;
-			case CT_BACK_SIDED: cull = CT_FRONT_SIDED; break;
-			default: break;
-		}
-	}
+	cull = RB_CullForView( tess.shader->cullType );
 
 	abs_light =  (cull == CT_TWO_SIDED) ? 1 : 0;
 
@@ -1095,9 +975,6 @@ void VK_LightingPass( void )
 
 void RB_StageIteratorGeneric( void )
 {
-#ifdef USE_VULKAN
-	qboolean rebindIndex = qfalse;
-#endif
 	qboolean fogCollapse = qfalse;
 
 #ifdef USE_VBO
@@ -1127,21 +1004,13 @@ void RB_StageIteratorGeneric( void )
 #endif
 	if ( tess.dlightBits && tess.shader->sort <= SS_OPAQUE && !(tess.shader->surfaceFlags & (SURF_NODLIGHT | SURF_SKY) ) ) {
 		if ( !fogCollapse ) {
-#ifdef USE_VULKAN
-			rebindIndex = ProjectDlightTexture();
-#else	
 			ProjectDlightTexture();
-#endif
 		}
 	}
 #endif
 
 	if ( tess.fogNum && tess.shader->fogPass && !fogCollapse ) {
-#ifdef USE_VULKAN
-		RB_FogPass( rebindIndex );
-#else
 		RB_FogPass();
-#endif
 	}
 }
 
@@ -1230,6 +1099,11 @@ void RB_StageIteratorGeneric( void )
 }
 #endif
 
+static qboolean RB_DrawsWholeMesh( void ) {
+	return tess.numIndexes == tess.mesh->numTriangles * 3 && !tess.shader->numDeforms && tess.shader != tr.shadowShader &&
+		tess.shader->optimalStageIteratorFunc == RB_StageIteratorGeneric && !r_shownormals->integer;
+}
+
 void RB_EndSurface( void ) {
 	const shaderCommands_t *input;
 
@@ -1247,12 +1121,17 @@ void RB_EndSurface( void ) {
 		ri.Error( ERR_DROP, "RB_EndSurface() - SHADER_MAX_VERTEXES hit" );
 	}
 
+	if ( tess.mesh && !RB_DrawsWholeMesh() ) {
+		RB_WriteMesh();
+	}
+
 	if ( tess.shader == tr.shadowShader ) {
 		RB_ShadowTessEnd();
 		return;
 	}
 
 	if ( r_debugSort->integer && r_debugSort->integer < tess.shader->sort && !backEnd.doneSurfaces ) {
+		tess.mesh = NULL;
 #ifdef USE_VBO
 		tess.vboIndex = 0;
 #endif
@@ -1284,6 +1163,7 @@ void RB_EndSurface( void ) {
 
 	tess.numIndexes = 0;
 	tess.numVertexes = 0;
+	tess.mesh = NULL;
 
 #ifdef USE_VBO
 	tess.vboIndex = 0;

@@ -220,6 +220,7 @@ VORBISDIR=$(MOUNT_DIR)/libvorbis
 OPUSDIR=$(MOUNT_DIR)/opus
 OPUSFILEDIR=$(MOUNT_DIR)/opusfile
 ZDIR=$(MOUNT_DIR)/zlib
+LIBDEFLATEDIR=$(MOUNT_DIR)/libdeflate
 TOOLSDIR=$(MOUNT_DIR)/tools
 WEBDIR=$(MOUNT_DIR)/web
 SDLHDIR=$(MOUNT_DIR)/SDL3
@@ -565,7 +566,7 @@ ifdef MINGW
   ifneq ("$(CC)", $(findstring "$(CC)", "clang" "clang++"))
     CLIENT_LDFLAGS += -mwindows
   endif
-  CLIENT_LIBS = -lgdi32 -lole32 -ldsound
+  CLIENT_LIBS = -lgdi32 -lole32
   RENDERER_LIBS = -lgdi32 -lole32 -static-libgcc
 
   ifeq ($(USE_CURL),1)
@@ -1333,6 +1334,7 @@ Q3OBJ = \
   $(B)/client/cl_intro.o \
   $(B)/client/cl_streamer.o \
   $(B)/client/cl_replay.o \
+  $(B)/client/cl_benchmark.o \
   \
   $(B)/client/cm_load.o \
   $(B)/client/cm_patch.o \
@@ -1430,7 +1432,7 @@ Q3OBJ = \
 ifdef MINGW
   Q3OBJ += \
     $(B)/client/con_passive.o \
-    $(B)/client/win_snd.o
+    $(B)/client/sdl_snd.o
 else
 ifeq ($(PLATFORM),emscripten)
   Q3OBJ += \
@@ -1613,6 +1615,7 @@ Q3RVKOBJ = \
   $(B)/renderervk/tr_image_png.o \
   $(B)/renderervk/tr_image_tga.o \
   $(B)/renderervk/tr_noise.o \
+  $(B)/renderervk/tr_dxgi.o \
   \
   $(B)/renderervk/sdl_gamma.o \
   $(B)/renderervk/sdl_glimp.o
@@ -1989,6 +1992,9 @@ Q3OBJ += \
 endif
 endif
 
+Q3OBJ += \
+  $(B)/client/libdeflate.o
+
 ifeq ($(USE_INTERNAL_ZLIB),1)
 Q3OBJ += \
   $(B)/client/adler32.o \
@@ -2172,6 +2178,7 @@ Q3UIOBJ_ = \
   $(B)/$(BASEGAME)/ui/ui_home.o \
   $(B)/$(BASEGAME)/ui/ui_replays.o \
   $(B)/$(BASEGAME)/ui/ui_training.o \
+  $(B)/$(BASEGAME)/ui/ui_benchmark.o \
   $(B)/$(BASEGAME)/ui/ui_stats.o \
   $(B)/$(BASEGAME)/ui/ui_matches.o \
   $(B)/$(BASEGAME)/ui/ui_legal.o \
@@ -2250,6 +2257,9 @@ $(B)/client/%.o: $(OPUSFILEDIR)/src/%.c
 	$(DO_CC)
 
 $(B)/client/%.o: $(ZDIR)/%.c
+	$(DO_CC)
+
+$(B)/client/%.o: $(LIBDEFLATEDIR)/%.c
 	$(DO_CC)
 
 $(B)/client/%.o: $(SDLDIR)/%.c

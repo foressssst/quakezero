@@ -1957,6 +1957,12 @@ static void FixRenderCommandList( int newShader ) {
 				curCmd = (const void *)( (const polyVert_t *)( dt_cmd + 1 ) + dt_cmd->numVerts );
 				break;
 				}
+			case RC_DRAW_QUADS_2D:
+				{
+				const drawQuads2DCommand_t *dq_cmd = (const drawQuads2DCommand_t *)curCmd;
+				curCmd = (const void *)( (const quad2D_t *)( dq_cmd + 1 ) + dq_cmd->numQuads );
+				break;
+				}
 			case RC_DRAW_SURFS:
 				{
 				int i;

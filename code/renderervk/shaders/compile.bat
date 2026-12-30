@@ -46,6 +46,20 @@ for %%f in (*.frag) do (
 "%cl%" -S frag -V -o "%tmpf%" light_frag.tmpl -DUSE_LINE -DUSE_FOG
 "%bh%" "%tmpf%" %outf% frag_light_line_fog
 
+@rem compile projected light shader variations from templates
+
+"%cl%" -S vert -V -o "%tmpf%" dlight_vert.tmpl
+"%bh%" "%tmpf%" %outf% vert_dlight
+
+"%cl%" -S vert -V -o "%tmpf%" dlight_vert.tmpl -DUSE_NORMAL
+"%bh%" "%tmpf%" %outf% vert_dlight_nn
+
+"%cl%" -S vert -V -o "%tmpf%" dlight_vert.tmpl -DUSE_CULL
+"%bh%" "%tmpf%" %outf% vert_dlight_cull
+
+"%cl%" -S vert -V -o "%tmpf%" dlight_vert.tmpl -DUSE_CULL -DUSE_NORMAL
+"%bh%" "%tmpf%" %outf% vert_dlight_cull_nn
+
 @rem compile generic shader variations from templates
 
 @rem single-texture vertex

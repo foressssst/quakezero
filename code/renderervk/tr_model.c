@@ -888,6 +888,15 @@ void R_Modellist_f( void ) {
 #endif
 }
 
+qboolean R_SameName( const char *a, const char *b ) {
+	for ( ; *a == *b ; a++, b++ ) {
+		if ( !*a ) {
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
 static md3Tag_t *R_GetTag( md3Header_t *mod, int frame, const char *tagName ) {
 	md3Tag_t		*tag;
 	int				i;
@@ -898,7 +907,7 @@ static md3Tag_t *R_GetTag( md3Header_t *mod, int frame, const char *tagName ) {
 
 	tag = (md3Tag_t *)((byte *)mod + mod->ofsTags) + frame * mod->numTags;
 	for ( i = 0 ; i < mod->numTags ; i++, tag++ ) {
-		if ( !strcmp( tag->name, tagName ) ) {
+		if ( R_SameName( tag->name, tagName ) ) {
 			return tag;
 		}
 	}

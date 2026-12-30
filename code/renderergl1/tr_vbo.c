@@ -20,6 +20,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "tr_local.h"
+#include "../renderercommon/tr_worldlist.h"
 
 #ifdef USE_VBO
 
@@ -55,13 +56,10 @@ typedef struct vbo_s {
 	int ibo_items_count;
 
 	vbo_item_t *items;
-	int items_count;
 
-	int *items_queue;
-	int items_queue_count;
-
-	int items_queue_vertexes;
-	int items_queue_indexes;
+	uint32_t *queue;
+	int first_word;
+	int last_word;
 
 	short fogFPindex;
 	short fogVPindex[2];
@@ -684,13 +682,6 @@ void VBO_UnBind( void )
 	tess.vboIndex = 0;
 }
 
-static int surfSortFunc( const void *a, const void *b )
-{
-	const msurface_t **sa = (const msurface_t **)a;
-	const msurface_t **sb = (const msurface_t **)b;
-	return (*sa)->shader - (*sb)->shader;
-}
-
 static void initItem( vbo_item_t *item )
 {
 	item->num_vertexes = 0;
@@ -700,29 +691,14 @@ static void initItem( vbo_item_t *item )
 	item->soft_offset = -1;
 }
 
-void R_BuildWorldVBO( msurface_t *surf, int surfCount )
+void VBO_MarkSurfaces( const world_t *world )
 {
-	vbo_t *vbo = &world_vbo;
-	msurface_t **surfList;
-	srfSurfaceFace_t *face;
-	srfTriangles_t *tris;
-#ifdef USE_VBO_GRID
-	srfGridMesh_t *grid;
-#endif
-	msurface_t *sf;
-	int ibo_size;
-	int vbo_size;
-	int i, n;
-	GLenum err;
-
-	int numStaticSurfaces = 0;
-	int numStaticIndexes = 0;
-	int numStaticVertexes = 0;
+	int i;
 
 	if ( !qglBindBufferARB || !r_vbo->integer )
 		return;
 
-	if (!qglGenProgramsARB) {
+	if ( !qglGenProgramsARB ) {
 		ri.Printf( PRINT_WARNING, "... ARB shaders required for VBO\n" );
 		return;
 	}
@@ -734,51 +710,53 @@ void R_BuildWorldVBO( msurface_t *surf, int surfCount )
 
 	VBO_Cleanup();
 
+	for ( i = 0; i < world->numsurfaces; i++ ) {
+		const msurface_t *surf = &world->surfaces[ i ];
+		int *item = World_SurfaceItem( surf );
+
+		if ( item ) {
+			*item = isStaticShader( surf->shader );
+		}
+	}
+}
+
+void R_BuildWorldVBO( const world_t *world )
+{
+	const worldList_t *list = world->list;
+	vbo_t *vbo = &world_vbo;
+	int ibo_size;
+	int vbo_size;
+	int numVertexes;
+	int numIndexes;
+	int i;
+	GLenum err;
+
+	int numStaticSurfaces = 0;
+	int numStaticIndexes = 0;
+	int numStaticVertexes = 0;
+
 	vbo_size = 0;
 	tess.numIndexes = 0;
 	tess.numVertexes = 0;
 
-	for ( i = 0, sf = surf; i < surfCount; i++, sf++ ) {
-		face = (srfSurfaceFace_t *) sf->data;
-		if ( face->surfaceType == SF_FACE && isStaticShader( sf->shader ) ) {
-			face->vboItemIndex = ++numStaticSurfaces;
-			numStaticVertexes += face->numPoints;	
-			numStaticIndexes += face->numIndices;
+	for ( i = 1; i < list->numSlots; i++ ) {
+		const msurface_t *surf = list->surfaces[ i ];
+		const int *item = World_SurfaceItem( surf );
 
-			vbo_size += face->numPoints * (sf->shader->svarsSize + sizeof( tess.xyz[0] ) + sizeof( tess.normal[0] ) );
-			sf->shader->numVertexes += face->numPoints;
-			sf->shader->numIndexes += face->numIndices;
+		if ( !item || !*item )
 			continue;
-		}
-		tris = (srfTriangles_t *) sf->data;
-		if ( tris->surfaceType == SF_TRIANGLES && isStaticShader( sf->shader ) ) {
-			tris->vboItemIndex = ++numStaticSurfaces;
-			numStaticVertexes += tris->numVerts;
-			numStaticIndexes += tris->numIndexes;
 
-			vbo_size += tris->numVerts * (sf->shader->svarsSize + sizeof( tess.xyz[0] ) + sizeof( tess.normal[0] ) );
-			sf->shader->numVertexes += tris->numVerts;
-			sf->shader->numIndexes += tris->numIndexes;
-			continue;
-		}
-#ifdef USE_VBO_GRID
-		grid = (srfGridMesh_t *) sf->data;
-		if ( grid->surfaceType == SF_GRID && isStaticShader( sf->shader ) ) {
-			grid->vboItemIndex = ++numStaticSurfaces;
-			RB_SurfaceGridEstimate( grid, &grid->vboExpectVertices, &grid->vboExpectIndices );
-			numStaticVertexes += grid->vboExpectVertices;
-			numStaticIndexes += grid->vboExpectIndices;
+		World_SurfaceSize( surf, &numVertexes, &numIndexes );
+		numStaticSurfaces++;
+		numStaticVertexes += numVertexes;
+		numStaticIndexes += numIndexes;
 
-			vbo_size += grid->vboExpectVertices * (sf->shader->svarsSize + sizeof( tess.xyz[0] ) + sizeof( tess.normal[0] ) );
-			sf->shader->numVertexes += grid->vboExpectVertices;
-			sf->shader->numIndexes += grid->vboExpectIndices;
-			continue;
-		}
-#endif
+		vbo_size += numVertexes * (surf->shader->svarsSize + sizeof( tess.xyz[0] ) + sizeof( tess.normal[0] ) );
+		surf->shader->numVertexes += numVertexes;
+		surf->shader->numIndexes += numIndexes;
 	}
 
 	if ( numStaticSurfaces == 0 ) {
-		ri.Printf( PRINT_ALL, "...no static surfaces for VBO\n" );
 		return;
 	}
 
@@ -787,11 +765,10 @@ void R_BuildWorldVBO( msurface_t *surf, int surfCount )
 	ibo_size = numStaticIndexes * sizeof( tess.indexes[0] );
 	ibo_size = PAD( ibo_size, 32 );
 
-	vbo->items = ri.Hunk_Alloc( ( numStaticSurfaces + 1 ) * sizeof( vbo_item_t ), h_low );
-	vbo->items_count = numStaticSurfaces;
-
-	vbo->items_queue = ri.Hunk_Alloc( ( numStaticSurfaces + 1 ) * sizeof( int ), h_low );
-	vbo->items_queue_count = 0;
+	vbo->items = ri.Hunk_Alloc( list->numSlots * sizeof( vbo_item_t ), h_low );
+	vbo->queue = ri.Hunk_Alloc( list->numWords * sizeof( vbo->queue[0] ), h_low );
+	vbo->first_word = list->numWords;
+	vbo->last_word = -1;
 
 	ri.Printf( PRINT_ALL, "...found %i VBO surfaces (%i vertexes, %i indexes)\n",
 		numStaticSurfaces, numStaticVertexes, numStaticIndexes );
@@ -800,7 +777,7 @@ void R_BuildWorldVBO( msurface_t *surf, int surfCount )
 	vbo->vbo_offset = 0;
 	vbo->vbo_size = vbo_size;
 
-	vbo->ibo_buffer = ri.Hunk_Alloc( ibo_size, h_low );	
+	vbo->ibo_buffer = ri.Hunk_Alloc( ibo_size, h_low );
 	vbo->ibo_offset = 0;
 	vbo->ibo_size = ibo_size;
 
@@ -810,58 +787,21 @@ void R_BuildWorldVBO( msurface_t *surf, int surfCount )
 	vbo->ibo_items = ri.Hunk_Alloc( ( (numStaticIndexes / MIN_IBO_RUN) + 1 ) * sizeof( ibo_item_t ), h_low );
 	vbo->ibo_items_count = 0;
 
-	surfList = ri.Hunk_AllocateTempMemory( numStaticSurfaces * sizeof( msurface_t* ) );
-
-	for ( i = 0, n = 0, sf = surf; i < surfCount; i++, sf++ ) {
-		face = (srfSurfaceFace_t *) sf->data;
-		if ( face->surfaceType == SF_FACE && face->vboItemIndex ) {
-			surfList[ n++ ] = sf;
-			continue;
-		}
-		tris = (srfTriangles_t *) sf->data;
-		if ( tris->surfaceType == SF_TRIANGLES && tris->vboItemIndex ) {
-			surfList[ n++ ] = sf;
-			continue;
-		}
-#ifdef USE_VBO_GRID
-		grid = (srfGridMesh_t *) sf->data;
-		if ( grid->surfaceType == SF_GRID && grid->vboItemIndex ) {
-			surfList[ n++ ] = sf;
-			continue;
-		}
-#endif
-	}
-
-	if ( n != numStaticSurfaces ) {
-		ri.Error( ERR_DROP, "Invalid VBO surface count" );
-	}
-
-	qsort( surfList, numStaticSurfaces, sizeof( surfList[0] ), surfSortFunc );
-
 	Com_Memset( &backEnd.viewParms, 0, sizeof( backEnd.viewParms ) );
 	backEnd.currentEntity = &tr.worldEntity;
 
-	for ( i = 0; i < numStaticSurfaces; i++ )
+	for ( i = 1; i < list->numSlots; i++ )
 	{
-		sf = surfList[ i ];
-		face = (srfSurfaceFace_t *) sf->data;
-		tris = (srfTriangles_t *) sf->data;
-#ifdef USE_VBO_GRID
-		grid = (srfGridMesh_t *) sf->data;
-#endif
-		if ( face->surfaceType == SF_FACE )
-			face->vboItemIndex = i + 1;
-		else if ( tris->surfaceType == SF_TRIANGLES ) {
-			tris->vboItemIndex = i + 1;
-#ifdef USE_VBO_GRID
-		} else if ( grid->surfaceType == SF_GRID ){
-			grid->vboItemIndex = i + 1;
-#endif
-		} else {
-			ri.Error( ERR_DROP, "Unexpected surface type" );
-		}
-		initItem( vbo->items + i + 1 );
-		RB_BeginSurface( sf->shader, 0 );
+		const msurface_t *surf = list->surfaces[ i ];
+		const int *item = World_SurfaceItem( surf );
+		vbo_item_t *vi = vbo->items + i;
+
+		if ( !item || !*item )
+			continue;
+
+		initItem( vi );
+		World_SurfaceSize( surf, &numVertexes, &numIndexes );
+		RB_BeginSurface( surf->shader, 0 );
 		tess.allowVBO = qfalse;
 #ifdef USE_TESS_NEEDS_NORMAL
 		tess.needsNormal = qtrue;
@@ -869,47 +809,41 @@ void R_BuildWorldVBO( msurface_t *surf, int surfCount )
 #ifdef USE_TESS_NEEDS_ST2
 		tess.needsST2 = qtrue;
 #endif
-		rb_surfaceTable[ *sf->data ]( sf->data );
-		VBO_PushData( i + 1, &tess );
-#ifdef USE_VBO_GRID
-		if ( grid->surfaceType == SF_GRID ) {
-			vbo_item_t *vi = vbo->items + i + 1;
-			if ( vi->num_vertexes != grid->vboExpectVertices || vi->num_indexes != grid->vboExpectIndices ) {
-				ri.Error( ERR_DROP, "Unexpected grid vertexes/indexes count" );
-			} 
+		rb_surfaceTable[ *surf->data ]( surf->data );
+		VBO_PushData( i, &tess );
+
+		if ( vi->num_vertexes != numVertexes || vi->num_indexes != numIndexes ) {
+			ri.Error( ERR_DROP, "Unexpected surface vertexes/indexes count" );
 		}
-#endif
 		tess.numIndexes = 0;
 		tess.numVertexes = 0;
 	}
-
-	ri.Hunk_FreeTempMemory( surfList );
 
 	qglGetError();
 
 	if ( !VBO_world_data ) {
 		qglGenBuffersARB( 1, &VBO_world_data );
-		if ( (err = qglGetError()) != GL_NO_ERROR )
+		if ( ( err = qglGetError() ) != GL_NO_ERROR )
 			goto __fail;
 	}
 
 	if ( VBO_world_data ) {
 		VBO_BindData();
 		qglBufferDataARB( GL_ARRAY_BUFFER_ARB, vbo->vbo_size, vbo->vbo_buffer, GL_STATIC_DRAW_ARB );
-		if ( (err = qglGetError()) != GL_NO_ERROR )
+		if ( ( err = qglGetError() ) != GL_NO_ERROR )
 			goto __fail;
 	}
 
 	if ( !VBO_world_indexes ) {
 		qglGenBuffersARB( 1, &VBO_world_indexes );
-		if ( (err = qglGetError()) != GL_NO_ERROR )
+		if ( ( err = qglGetError() ) != GL_NO_ERROR )
 			goto __fail;
 	}
 
 	if ( VBO_world_indexes ) {
 		VBO_BindIndex( qtrue );
 		qglBufferDataARB( GL_ELEMENT_ARRAY_BUFFER_ARB, vbo->ibo_size, vbo->ibo_buffer, GL_STATIC_DRAW_ARB );
-		if ( (err = qglGetError()) != GL_NO_ERROR )
+		if ( ( err = qglGetError() ) != GL_NO_ERROR )
 			goto __fail;
 	}
 
@@ -925,24 +859,15 @@ __fail:
 	else
 		ri.Printf( PRINT_ERROR, "%s: error %i\n", __func__, err );
 
-	for ( i = 0, sf = surf; i < surfCount; i++, sf++ ) {
-		face = (srfSurfaceFace_t *) sf->data;
-		if ( face->surfaceType == SF_FACE ) {
-			face->vboItemIndex = 0;
-			continue;
+	for ( i = 1; i < list->numSlots; i++ ) {
+		int *item = World_SurfaceItem( list->surfaces[ i ] );
+
+		if ( item ) {
+			*item = 0;
 		}
-		tris = (srfTriangles_t *) sf->data;
-		if ( tris->surfaceType == SF_TRIANGLES ) {
-			tris->vboItemIndex = 0;
-			continue;
-		}
-#ifdef USE_VBO_GRID
-		grid = (srfGridMesh_t *) sf->data;
-		if ( grid->surfaceType == SF_GRID ) {
-			grid->vboItemIndex = 0;
-			continue;
-		}
-#endif
+	}
+	for ( i = 0; i < list->numRuns; i++ ) {
+		list->runs[ i ].inVBO = qfalse;
 	}
 
 	VBO_UnBind();
@@ -999,75 +924,39 @@ void VBO_Cleanup( void )
 	}
 }
 
-static void qsort_int( int *a, const int n ) {
-	int temp, m;
-	int i, j;
-
-	if ( n < 32 ) {
-		for ( i = 1 ; i < n + 1 ; i++ ) {
-			j = i;
-			while ( j > 0 && a[j] < a[j-1] ) {
-				temp = a[j];
-				a[j] = a[j-1];
-				a[j-1] = temp;
-				j--;
-			}
-		}
-		return;
-	}
-
-	i = 0;
-	j = n;
-	m = a[ n>>1 ];
-
-	do {
-		while ( a[i] < m ) i++;
-		while ( a[j] > m ) j--;
-		if ( i <= j ) {
-			temp = a[i]; 
-			a[i] = a[j]; 
-			a[j] = temp;
-			i++; 
-			j--;
-		}
-	} while ( i <= j );
-
-	if ( j > 0 ) qsort_int( a, j );
-	if ( n > i ) qsort_int( a+i, n-i );
-}
-
-static int run_length( const int *a, int from, int to, int *count ) 
-{
-	vbo_t *vbo = &world_vbo;
-	int i, n, cnt;
-	for ( cnt = 0, n = 1, i = from; i < to; i++, n++ ) 
-	{
-		cnt += vbo->items[a[i]].num_indexes;
-		if ( a[i]+1 != a[i+1] )
-			break;
-	}
-	*count = cnt;
-	return n;
-}
-
 void VBO_QueueItem( int itemIndex )
 {
 	vbo_t *vbo = &world_vbo;
+	const int word = itemIndex >> 5;
 
-	if ( vbo->items_queue_count < vbo->items_count )
-	{
-		vbo->items_queue[vbo->items_queue_count++] = itemIndex;
+	vbo->queue[ word ] |= 1u << ( itemIndex & 31 );
+	vbo->first_word = MIN( vbo->first_word, word );
+	vbo->last_word = MAX( vbo->last_word, word );
+}
+
+void VBO_QueueRun( const srfWorldRun_t *run )
+{
+	vbo_t *vbo = &world_vbo;
+	const int last = run->first + run->count - 1;
+	int w;
+
+	for ( w = run->first >> 5; w <= last >> 5; w++ ) {
+		vbo->queue[ w ] |= World_Word( run->view->visible, w, run->first, last ) & ~run->view->lit[ w ];
 	}
-	else
-	{
-		ri.Error( ERR_DROP, "VBO queue overflow" );
-	}
+	vbo->first_word = MIN( vbo->first_word, run->first >> 5 );
+	vbo->last_word = MAX( vbo->last_word, last >> 5 );
 }
 
 void VBO_ClearQueue( void )
 {
 	vbo_t *vbo = &world_vbo;
-	vbo->items_queue_count = 0;
+	int w;
+
+	for ( w = vbo->first_word; w <= vbo->last_word; w++ ) {
+		vbo->queue[ w ] = 0;
+	}
+	vbo->first_word = tr.world->list->numWords;
+	vbo->last_word = -1;
 }
 
 void VBO_Flush( void )
@@ -1081,25 +970,22 @@ void VBO_Flush( void )
 	VBO_UnBind();
 }
 
-static void VBO_AddItemDataToSoftBuffer( int itemIndex )
+static void VBO_AddRange( int first, int end )
 {
 	vbo_t *vbo = &world_vbo;
-	const vbo_item_t *vi = vbo->items + itemIndex;
+	const vbo_item_t *from = vbo->items + first;
+	const vbo_item_t *to = vbo->items + end - 1;
+	const int length = to->index_offset + to->num_indexes - from->index_offset;
 
-	memcpy( &vbo->soft_buffer[ vbo->soft_buffer_indexes ], vbo->ibo_buffer + vi->soft_offset, vi->num_indexes * sizeof( glIndex_t ) );
+	if ( length >= MIN_IBO_RUN ) {
+		ibo_item_t *it = vbo->ibo_items + vbo->ibo_items_count++;
 
-	vbo->soft_buffer_indexes += vi->num_indexes;
-}
-
-static void VBO_AddItemRangeToIBOBuffer( int offset, int length )
-{
-	vbo_t *vbo = &world_vbo;
-	ibo_item_t *it;
-
-	it = vbo->ibo_items + vbo->ibo_items_count++;
-
-	it->offset = offset * sizeof( glIndex_t ) + tess.shader->iboOffset;
-	it->length = length;
+		it->offset = from->soft_offset;
+		it->length = length;
+	} else {
+		memcpy( &vbo->soft_buffer[ vbo->soft_buffer_indexes ], vbo->ibo_buffer + from->soft_offset, length * sizeof( glIndex_t ) );
+		vbo->soft_buffer_indexes += length;
+	}
 }
 
 static void VBO_RenderIBOItems( void )
@@ -1113,7 +999,9 @@ static void VBO_RenderIBOItems( void )
 		for ( i = 0; i < vbo->ibo_items_count; i++ )
 		{
 			qglDrawElements( GL_TRIANGLES, vbo->ibo_items[ i ].length, GL_INDEX_TYPE, (const GLvoid *)(intptr_t) vbo->ibo_items[ i ].offset );
+			backEnd.timer.indexes += vbo->ibo_items[ i ].length;
 		}
+		backEnd.timer.draws += vbo->ibo_items_count;
 	}
 }
 
@@ -1125,6 +1013,8 @@ static void VBO_RenderSoftItems( void )
 	{
 		VBO_BindIndex( qfalse );
 		qglDrawElements( GL_TRIANGLES, vbo->soft_buffer_indexes, GL_INDEX_TYPE, vbo->soft_buffer );
+		backEnd.timer.draws++;
+		backEnd.timer.indexes += vbo->soft_buffer_indexes;
 	}
 }
 
@@ -1145,45 +1035,32 @@ static void VBO_RenderIndexes( void )
 static void VBO_PrepareQueues( void )
 {
 	vbo_t *vbo = &world_vbo;
-	int i, item_run, index_run, n;
-	const vbo_item_t *vi;
-	const int *a;
-
-	vbo->items_queue[ vbo->items_queue_count ] = 0;
-
-	if ( vbo->items_queue_count > 1 )
-		qsort_int( vbo->items_queue, vbo->items_queue_count-1 );
+	uint32_t carry = 0;
+	int first = -1;
+	int w;
 
 	vbo->soft_buffer_indexes = 0;
 	vbo->ibo_items_count = 0;
 
-	vbo->items_queue_vertexes = 0;
-	vbo->items_queue_indexes = 0;
-
-	for ( i = 0; i < vbo->items_queue_count; i++ ) {
-		vi = &vbo->items[ vbo->items_queue[ i ] ];
-		vbo->items_queue_vertexes += vi->num_vertexes;
-		vbo->items_queue_indexes += vi->num_indexes;
-	}
-
-	a = vbo->items_queue;
-	i = 0;
-	while ( i < vbo->items_queue_count )
+	for ( w = vbo->first_word; w <= vbo->last_word; w++ )
 	{
-		item_run = run_length( a, i, vbo->items_queue_count, &index_run );
-		if ( index_run < MIN_IBO_RUN )
-		{
-			for ( n = 0; n < item_run; n++ )
-				VBO_AddItemDataToSoftBuffer( a[ i + n ] );
+		const uint32_t bits = vbo->queue[ w ];
+		uint32_t edges = bits ^ ( bits << 1 | carry );
+
+		carry = bits >> 31;
+		for ( ; edges; edges &= edges - 1 ) {
+			const int slot = w * 32 + World_FirstBit( edges );
+
+			if ( first < 0 ) {
+				first = slot;
+			} else {
+				VBO_AddRange( first, slot );
+				first = -1;
+			}
 		}
-		else
-		{
-			vbo_item_t *start = vbo->items + a[ i ];
-			vbo_item_t *end = vbo->items + a[ i + item_run - 1 ];
-			n = (end->index_offset - start->index_offset) + end->num_indexes;
-			VBO_AddItemRangeToIBOBuffer( start->index_offset, n );
-		}
-		i += item_run;
+	}
+	if ( first >= 0 ) {
+		VBO_AddRange( first, w * 32 );
 	}
 }
 
@@ -1240,10 +1117,6 @@ static void RB_IterateStagesVBO( const shaderCommands_t *input )
 	VBO_BindData();
 
 	qglVertexPointer( 3, GL_FLOAT, 16, (const GLvoid *)(intptr_t)tess.shader->vboOffset );
-
-	if ( qglLockArraysEXT ) {
-		qglLockArraysEXT( 0, world_vbo.items_queue_vertexes );
-	}
 
 	for ( i = 0; i < MAX_VBO_STAGES; i++ ) {
 		if ( !input->xstages[i] )
@@ -1371,14 +1244,22 @@ static void RB_IterateStagesVBO( const shaderCommands_t *input )
 		qglEnable( GL_TEXTURE_2D );
 	}
 
-	if ( qglUnlockArraysEXT ) {
-		qglUnlockArraysEXT();
-	}
-
 	if ( r_speeds->integer == 1 ) {
-		backEnd.pc.c_totalIndexes += world_vbo.items_queue_indexes;
-		backEnd.pc.c_indexes += world_vbo.items_queue_indexes;
-		backEnd.pc.c_vertexes += world_vbo.items_queue_vertexes;
+		int indexes = 0, vertexes = 0;
+		uint32_t bits;
+		int w;
+
+		for ( w = world_vbo.first_word; w <= world_vbo.last_word; w++ ) {
+			for ( bits = world_vbo.queue[ w ]; bits; bits &= bits - 1 ) {
+				const vbo_item_t *vi = &world_vbo.items[ w * 32 + World_FirstBit( bits ) ];
+
+				indexes += vi->num_indexes;
+				vertexes += vi->num_vertexes;
+			}
+		}
+		backEnd.pc.c_totalIndexes += indexes;
+		backEnd.pc.c_indexes += indexes;
+		backEnd.pc.c_vertexes += vertexes;
 		backEnd.pc.c_shaders++;
 	}
 }

@@ -18,6 +18,7 @@ layout(set = 0, binding = 0) uniform UBO {
 };
 
 layout(location = 0) in vec3 in_position;
+layout(location = 8) in mat4 late_turn;
 layout(location = 1) in vec2 in_tex_coord;
 layout(location = 2) in vec3 in_normal;
 
@@ -31,11 +32,11 @@ layout(location = 4) out vec2 fog_tex_coord;
 #endif
 
 out gl_PerVertex {
-	vec4 gl_Position;
+	invariant vec4 gl_Position;
 };
 
 void main() {
-	gl_Position = mvp * vec4(in_position, 1.0);
+	gl_Position = late_turn * (mvp * vec4(in_position, 1.0));
 
 	frag_tex_coord = in_tex_coord;
 	N = in_normal;

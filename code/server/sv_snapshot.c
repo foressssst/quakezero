@@ -447,6 +447,7 @@ void SV_SendMessageToClient(msg_t* msg, client_t* client) {
     client->frames[client->netchan.outgoingSequence & PACKET_MASK].messageSize = msg->cursize;
     client->frames[client->netchan.outgoingSequence & PACKET_MASK].messageSent = Sys_Milliseconds();
     client->frames[client->netchan.outgoingSequence & PACKET_MASK].messageAcked = -1;
+    client->frames[client->netchan.outgoingSequence & PACKET_MASK].acked = qfalse;
 
     SV_Netchan_Transmit(client, msg);
 }

@@ -16,15 +16,16 @@ layout(set = 0, binding = 0) uniform UBO {
 };
 
 layout(location = 0) in vec3 in_position;
+layout(location = 8) in mat4 late_turn;
 
 layout(location = 4) out vec2 fog_tex_coord;
 
 out gl_PerVertex {
-	vec4 gl_Position;
+	invariant vec4 gl_Position;
 };
 
 void main() {
-	gl_Position = mvp * vec4(in_position, 1.0);
+	gl_Position = late_turn * (mvp * vec4(in_position, 1.0));
 
 	float s = dot(in_position, fogDistanceVector.xyz) + fogDistanceVector.w;
 	float t = dot(in_position, fogDepthVector.xyz) + fogDepthVector.w;

@@ -638,6 +638,7 @@ void CG_AddChatFrom(const char *rawText, int teamOnly, int extraTime, int sender
     cg.currentChatLine.fadeTime = cg.time;
     cg.currentChatLine.sender = sender;
     cg.currentChatLine.steamId = (sender >= 0 && sender < MAX_CLIENTS) ? cgs.clientinfo[sender].steamId : 0;
+    cg.currentChatLine.avatar = (sender >= 0 && sender < MAX_CLIENTS) ? cgs.clientinfo[sender].avatar : 0;
     cg.currentChatLine.icon = (sender >= 0 && sender < MAX_CLIENTS) ? cgs.clientinfo[sender].modelIcon : 0;
     cg.chatSlideStart = cg.time;
     cg.chatSlideKey = cg.time;
@@ -683,22 +684,18 @@ static qboolean CG_ChatLineShowing(const chatLine_t* line) {
 
 static float chatGrow = 1.0f;
 
-static float CG_DrawChatLine(float x, float y, float scale, float* color, const chatLine_t* line, int style) {
-    const clientInfo_t* ci;
+static float CG_DrawChatLine(float x, float y, float scale, float* color, chatLine_t* line, int style) {
     qhandle_t pic = 0;
     qhandle_t flag = 0;
     float size;
 
-    if (line->sender >= 0 && line->sender < MAX_CLIENTS) {
-        ci = &cgs.clientinfo[line->sender];
-        if (line->steamId && ci->steamId == line->steamId && CG_PlayerAvatar(ci)) {
-            pic = ci->avatar;
-        } else if (cg_drawProfileImages.integer) {
-            pic = line->icon;
+    if (cg_drawProfileImages.integer && line->sender >= 0 && line->sender < MAX_CLIENTS) {
+        if (line->steamId) {
+            pic = trap_SteamAvatar(line->steamId);
+            line->avatar = pic ? pic : line->avatar;
         }
-        if (line->steamId && ci->steamId == line->steamId) {
-            flag = CG_ClubFlag(ci);
-        }
+        pic = line->avatar ? line->avatar : line->icon;
+        flag = CG_ClubFlag(line->steamId);
     }
     if (pic || flag) {
         size = CG_DrawTextCapHeight(scale, 1) + 3.0f;

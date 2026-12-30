@@ -37,7 +37,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define STEAMPATH_APPID         "282440"
 
 #ifndef PRODUCT_VERSION
-#define PRODUCT_VERSION "4.1.0"
+#define PRODUCT_VERSION "4.2.0-preview-1"
 #endif
 
 #define PRODUCT_VERSION_SHOWN PRODUCT_VERSION
@@ -96,6 +96,12 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define UNUSED_VAR __attribute__((unused))
 #else
 #define UNUSED_VAR
+#endif
+
+#ifdef _MSC_VER
+#define Q_ATOMIC volatile
+#else
+#define Q_ATOMIC _Atomic
 #endif
 
 #if (defined _MSC_VER)
@@ -719,6 +725,7 @@ void QDECL Com_Printf(const char* msg, ...) __attribute__((format(printf, 1, 2))
 #define CVAR_USERSAVE        0x080000
 #define CVAR_NOTABCOMPLETE   0x200000
 #define CVAR_SERVER_CREATED  0x400000
+#define CVAR_STARTUP         0x800000
 #define CVAR_MODIFIED 0x40000000
 #define CVAR_NONEXISTENT 0x80000000
 
@@ -739,6 +746,7 @@ struct cvar_s {
     qboolean integral;
     float min;
     float max;
+    qboolean watched;
     char* description;
     char* minString;
     char* maxString;

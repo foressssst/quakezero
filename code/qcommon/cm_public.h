@@ -27,6 +27,7 @@ clipHandle_t CM_InlineModel(int index);
 clipHandle_t CM_TempBoxModel(const vec3_t mins, const vec3_t maxs, int capsule);
 
 void CM_ModelBounds(clipHandle_t model, vec3_t mins, vec3_t maxs);
+void CM_ModelReach(clipHandle_t model, vec3_t mins, vec3_t maxs);
 
 int CM_NumClusters(void);
 int CM_NumInlineModels(void);

@@ -9,7 +9,7 @@ VACIO = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 LICENCIA = re.compile(r'licen[cs]|copyright|public[ -]domain|based on', re.I)
 PUBLICA = re.compile(r'(pre)?release:', re.I)
 
-TERCEROS = ('code/AL/', 'code/zlib/', 'code/jpeg-8c/', 'code/libjpeg-turbo/', 'code/libs/', 'code/libogg/', 'code/libvorbis/', 'code/opus/',
+TERCEROS = ('code/AL/', 'code/zlib/', 'code/libdeflate/', 'code/jpeg-8c/', 'code/libjpeg-turbo/', 'code/libs/', 'code/libogg/', 'code/libvorbis/', 'code/opus/',
             'code/opusfile/', 'code/curl/', 'code/SDL3/', 'code/autoupdater/', 'code/renderercommon/vulkan/', 'code/pl_mpeg/', 'node_modules/')
 SUELTOS = {'code/qcommon/unzip.c', 'code/qcommon/unzip.h', 'code/qcommon/ioapi.c', 'code/qcommon/ioapi.h',
            'code/qcommon/md5.c', 'code/qcommon/puff.c', 'code/qcommon/puff.h', 'code/sys/sys_autoupdater.c',

@@ -367,6 +367,7 @@ void CL_WebImage_Shutdown(void);
 void CL_WebImage_Frame(void);
 qhandle_t CL_WebImage_Get(const char* url);
 qboolean CL_WebImage_Link(const char* url);
+qboolean CL_WebImage_Dead(const char* url);
 void CL_P2PDetailsClear(void);
 qboolean CL_P2PDetailsRequest(netadr_t adr);
 qboolean CL_P2PDetailsActive(void);
@@ -413,10 +414,14 @@ qboolean CL_IsQzServer(void);
 #define CL_CMD_MSEC_MIN 3
 #define CL_CMD_CREDIT_MAX 6
 #define CL_CMD_SPLIT_MAX 16
+#define CL_CMD_SLOW_SPEED 120.0f
+#define CL_CMD_STILL_SPEED 10.0f
 void CL_ClearState(void);
 void CL_ReadPackets(void);
 
 void CL_WritePacket(void);
+void CL_LateTurnMark(lateTurn_t* mark);
+void CL_LateTurnRead(const lateTurn_t* mark, float* yaw, float* pitch);
 void IN_CenterView(void);
 
 void CL_VerifyCode(void);
@@ -444,6 +449,7 @@ qboolean CL_ServerVerified(const netadr_t* adr);
 void CL_ServerDropped(const char* reason);
 qboolean CL_ClubActive(void);
 qhandle_t CL_ClubFlag(uint64_t steamId);
+qhandle_t CL_ClubKnownFlag(uint64_t steamId);
 void CL_ClubClearShaders(void);
 void CL_VoiceFrame(void);
 void CL_MatchReportFrame(void);
@@ -591,6 +597,17 @@ void CL_StreamerInit(void);
 void CL_StreamerShutdown(void);
 void CL_StreamerFrame(void);
 void CL_StreamerPublish(const char* type, const char* json);
+
+void CL_BenchmarkInit(void);
+void CL_BenchmarkShutdown(void);
+void CL_BenchmarkFrame(void);
+void CL_BenchmarkStop(void);
+void CL_BenchmarkSceneOver(void);
+void CL_PlayScene(const char* path);
+qboolean CL_BenchmarkCamera(vec3_t origin, vec3_t angles);
+const char* CL_RendererName(void);
+void CL_ForceRenderer(const char* name);
+qboolean CL_BenchmarkActive(void);
 
 void CL_ReplayInit(void);
 void CL_ReplayShutdown(void);

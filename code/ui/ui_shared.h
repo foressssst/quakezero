@@ -453,7 +453,7 @@ void LerpColor(vec4_t a, vec4_t b, vec4_t c, float t);
 void Menus_CloseAll(void);
 void Menu_Paint(menuDef_t* menu, qboolean forcePaint);
 void Menu_SetFeederSelection(menuDef_t* menu, int feeder, int index, const char* name);
-void Menu_ShowFeederSelection(menuDef_t* menu, int feeder);
+void Menu_ShowFeederRow(menuDef_t* menu, int feeder, int row);
 void Display_CacheAll(void);
 
 void* UI_Alloc(int size);

@@ -82,7 +82,7 @@ void SND_shutdown(void) {
     free(buffer);
 }
 
-static int ResampleSfx(sfx_t* sfx, int channels, int inrate, int inwidth, int samples, byte* data) {
+static int ResampleSfx(sndBuffer** chunks, int channels, int inrate, int inwidth, int samples, byte* data) {
     int outcount;
     int srcsample;
     float stepscale;
@@ -90,7 +90,7 @@ static int ResampleSfx(sfx_t* sfx, int channels, int inrate, int inwidth, int sa
     int i, j;
     int sample, samplefrac, fracstep;
     int part;
-    sndBuffer* chunk;
+    sndBuffer* chunk = NULL;
 
     if (channels < 1 || inrate < 1 || samples < 0 || dma.speed < 1) {
         return -1;
@@ -108,7 +108,6 @@ static int ResampleSfx(sfx_t* sfx, int channels, int inrate, int inwidth, int sa
     srcsample = 0;
     samplefrac = 0;
     fracstep = stepscale * 256 * channels;
-    chunk = sfx->soundData;
 
     for (i = 0; i < outcount; i++) {
         srcsample += samplefrac >> 8;
@@ -125,7 +124,7 @@ static int ResampleSfx(sfx_t* sfx, int channels, int inrate, int inwidth, int sa
                 sndBuffer* newchunk;
                 newchunk = SND_malloc();
                 if (chunk == NULL) {
-                    sfx->soundData = newchunk;
+                    *chunks = newchunk;
                 } else {
                     chunk->next = newchunk;
                 }
@@ -139,6 +138,18 @@ static int ResampleSfx(sfx_t* sfx, int channels, int inrate, int inwidth, int sa
     return outcount;
 }
 
+static qboolean S_SetSound(sfx_t* sfx, const snd_info_t* info, byte* data) {
+    sndBuffer* chunks = NULL;
+    int length = ResampleSfx(&chunks, info->channels, info->rate, info->width, info->samples, data + info->dataofs);
+
+    SNDDMA_Lock();
+    sfx->soundData = chunks;
+    sfx->soundLength = length < 0 ? 0 : length;
+    sfx->soundChannels = length < 0 ? 0 : info->channels;
+    SNDDMA_Unlock();
+    return length < 0 ? qfalse : qtrue;
+}
+
 #define MAX_SOUND_JOBS 1024
 
 typedef struct {
@@ -147,7 +158,7 @@ typedef struct {
     int fileLen;
     byte* pcm;
     snd_info_t info;
-    volatile int state;
+    Q_ATOMIC int state;
 } soundJob_t;
 
 static soundJob_t s_soundJobs[MAX_SOUND_JOBS];
@@ -181,15 +192,7 @@ void S_AsyncLoadFinish(void) {
         while (job->state == 1) {
             Sys_ThreadYield();
         }
-        if (job->state == 2) {
-            job->sfx->soundData = NULL;
-            job->sfx->soundLength = ResampleSfx(job->sfx, job->info.channels, job->info.rate, job->info.width,
-                                                job->info.samples, job->pcm + job->info.dataofs);
-            job->sfx->soundChannels = job->info.channels;
-        }
-        if (job->state == 2 && job->sfx->soundLength < 0) {
-            job->sfx->soundLength = 0;
-            job->sfx->soundChannels = 0;
+        if (job->state == 2 && !S_SetSound(job->sfx, &job->info, job->pcm)) {
             Com_Printf(S_COLOR_YELLOW "WARNING: %s does not fit in sound memory\n", job->sfx->soundName);
             job->sfx->defaultSound = qtrue;
         } else if (job->state != 2) {
@@ -267,8 +270,10 @@ static qboolean S_LoadSoundAsync(sfx_t* sfx, const char* name) {
     job->state = 1;
     s_soundJobCount++;
 
+    SNDDMA_Lock();
     sfx->soundData = NULL;
     sfx->soundLength = 0;
+    SNDDMA_Unlock();
     sfx->lastTimeUsed = Com_Milliseconds();
 
     Com_JobsSubmit(S_DecodeJob, job);
@@ -292,6 +297,7 @@ qboolean S_LoadSound(sfx_t* sfx) {
     snd_info_t info;
     char name[MAX_QPATH];
     int64_t start;
+    qboolean fits;
 
     start = Sys_Microseconds();
     Q_strncpyz(name, sfx->soundName, sizeof(name));
@@ -327,19 +333,14 @@ qboolean S_LoadSound(sfx_t* sfx) {
         Com_DPrintf(S_COLOR_YELLOW "WARNING: %s is not a 22kHz audio file\n", sfx->soundName);
     }
 
-    sfx->soundData = NULL;
     start = Sys_Microseconds();
-    sfx->soundLength = ResampleSfx(sfx, info.channels, info.rate, info.width, info.samples, data + info.dataofs);
+    fits = S_SetSound(sfx, &info, data);
     s_loadResampleUs += Sys_Microseconds() - start;
-    if (sfx->soundLength < 0) {
-        sfx->soundLength = 0;
-        Hunk_FreeTempMemory(data);
+    Hunk_FreeTempMemory(data);
+    if (!fits) {
         Com_Printf(S_COLOR_YELLOW "WARNING: %s does not fit in sound memory\n", sfx->soundName);
         return qfalse;
     }
-    sfx->soundChannels = info.channels;
-
-    Hunk_FreeTempMemory(data);
 
     sfx->lastTimeUsed = Com_Milliseconds();
 

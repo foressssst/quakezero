@@ -38,6 +38,9 @@ int demo_protocols[] = {0};
 #define MIN_DEDICATED_COMHUNKMEGS 1
 #define MIN_COMHUNKMEGS 128
 #define DEF_COMHUNKMEGS 128
+#define RESERVED_HUNKMEGS 1536
+#define MAX_HUNKMEGS 2040
+#define HUNK_STEP (4 * 1024 * 1024)
 #define DEF_COMZONEMEGS 64
 #define DEF_COMHUNKMEGS_S XSTRING(DEF_COMHUNKMEGS)
 #define DEF_COMZONEMEGS_S XSTRING(DEF_COMZONEMEGS)
@@ -63,6 +66,7 @@ cvar_t* com_maxfps;
 cvar_t* com_priority;
 cvar_t* com_timedemo;
 qboolean com_uncappedFrames;
+qboolean com_benchmarking;
 qboolean com_serviceFrame = qtrue;
 static qboolean com_subMsec;
 int com_demoWindowParent;
@@ -421,10 +425,15 @@ void Com_StartupVariable(const char* match) {
         s = Cmd_Argv(1);
 
         if (!match || !strcmp(s, match)) {
+            cvar_t* var;
+
             if (Cvar_Flags(s) == CVAR_NONEXISTENT)
-                Cvar_Get(s, Cmd_ArgsFrom(2), CVAR_USER_CREATED);
+                var = Cvar_Get(s, Cmd_ArgsFrom(2), CVAR_USER_CREATED);
             else
-                Cvar_Set2(s, Cmd_ArgsFrom(2), qfalse);
+                var = Cvar_Set2(s, Cmd_ArgsFrom(2), qfalse);
+            if (var) {
+                var->flags |= CVAR_STARTUP;
+            }
         }
     }
 }
@@ -1012,6 +1021,7 @@ static hunkUsed_t *hunk_permanent, *hunk_temp;
 
 static byte* s_hunkData = NULL;
 static int s_hunkTotal;
+static int s_hunkReady[2];
 
 static int s_zoneTotal;
 static int s_smallZoneTotal;
@@ -1236,10 +1246,25 @@ void Hunk_SmallLog(void) {
     FS_Write(buf, strlen(buf), logfile);
 }
 
+static qboolean Hunk_Grow(const hunkUsed_t* bank, int used) {
+    int* ready = &s_hunkReady[bank == &hunk_high];
+    int grown;
+
+    if (used <= *ready) {
+        return qtrue;
+    }
+    grown = MIN(PAD(used, HUNK_STEP), s_hunkTotal);
+    if (!Sys_CommitMemory(bank == &hunk_high ? s_hunkData + s_hunkTotal - grown : s_hunkData + *ready, grown - *ready)) {
+        return qfalse;
+    }
+    *ready = grown;
+    return qtrue;
+}
+
 void Com_InitHunkMemory(void) {
     cvar_t* cv;
     int nMinAlloc;
-    char* pMsg = NULL;
+    int megs;
 
     if (FS_LoadStack() != 0) {
         Com_Error(ERR_FATAL, "Hunk initialization failed. File system load stack not zero");
@@ -1250,24 +1275,18 @@ void Com_InitHunkMemory(void) {
 
     if (com_dedicated && com_dedicated->integer) {
         nMinAlloc = MIN_DEDICATED_COMHUNKMEGS;
-        pMsg = "Minimum com_hunkMegs for a dedicated server is %i, allocating %i megs.\n";
     } else {
         nMinAlloc = MIN_COMHUNKMEGS;
-        pMsg = "Minimum com_hunkMegs is %i, allocating %i megs.\n";
     }
+    nMinAlloc = Com_Clamp(nMinAlloc, MAX_HUNKMEGS, cv->integer);
 
-    if (cv->integer < nMinAlloc) {
-        s_hunkTotal = 1024 * 1024 * nMinAlloc;
-        Com_Printf(pMsg, nMinAlloc, s_hunkTotal / (1024 * 1024));
-    } else {
-        s_hunkTotal = cv->integer * 1024 * 1024;
+    for (megs = MAX(nMinAlloc, RESERVED_HUNKMEGS); !s_hunkData && megs >= nMinAlloc; megs = megs > nMinAlloc ? MAX(nMinAlloc, megs / 2) : 0) {
+        s_hunkTotal = megs * 1024 * 1024;
+        s_hunkData = Sys_ReserveMemory(s_hunkTotal);
     }
-
-    s_hunkData = calloc(s_hunkTotal + 31, 1);
     if (!s_hunkData) {
-        Com_Error(ERR_FATAL, "Hunk data failed to allocate %i megs", s_hunkTotal / (1024 * 1024));
+        Com_Error(ERR_FATAL, "Hunk data failed to allocate %i megs", nMinAlloc);
     }
-    s_hunkData = (byte*)(((intptr_t)s_hunkData + 31) & ~31);
     Hunk_Clear();
 
     Cmd_AddCommand("meminfo", Com_Meminfo_f);
@@ -1377,7 +1396,7 @@ void* Hunk_Alloc(int size, ha_pref preference) {
 
     size = (size + 31) & ~31;
 
-    if (hunk_low.temp + hunk_high.temp + size > s_hunkTotal) {
+    if (size < 0 || (int64_t)hunk_low.temp + hunk_high.temp + size > s_hunkTotal || !Hunk_Grow(hunk_permanent, hunk_permanent->permanent + size)) {
 #ifdef HUNK_DEBUG
         Hunk_Log();
         Hunk_SmallLog();
@@ -1429,7 +1448,7 @@ void* Hunk_AllocateTempMemory(int size) {
 
     size = PAD(size, sizeof(intptr_t)) + sizeof(hunkHeader_t);
 
-    if (hunk_temp->temp + hunk_permanent->permanent + size > s_hunkTotal) {
+    if (size < 0 || (int64_t)hunk_temp->temp + hunk_permanent->permanent + size > s_hunkTotal || !Hunk_Grow(hunk_temp, hunk_temp->temp + size)) {
         Com_Error(ERR_DROP, "Hunk_AllocateTempMemory: failed on %i", size);
     }
 
@@ -1546,19 +1565,6 @@ void Com_QueueEvent(int time, sysEventType_t type, int value, int value2, int pt
         if (ev->evType == SE_MOUSE_ABS) {
             ev->evValue = value;
             ev->evValue2 = value2;
-            return;
-        }
-    }
-
-    if (type == SE_MOUSE && eventHead != eventTail) {
-        ev = &eventQueue[(eventHead + MAX_QUEUED_EVENTS - 1) & MASK_QUEUED_EVENTS];
-
-        if (ev->evType == SE_MOUSE) {
-            ev->evValue += value;
-            ev->evValue2 += value2;
-            if (time) {
-                ev->evTime = time;
-            }
             return;
         }
     }
@@ -1833,7 +1839,7 @@ void Com_Setenv_f(void) {
     }
 }
 
-#define COM_CONFIG_VERSION 8
+#define COM_CONFIG_VERSION 9
 
 static void Com_MigrateConfig(void) {
     cvar_t* version;
@@ -1929,12 +1935,13 @@ static void Com_MigrateConfig(void) {
             Cvar_Set("ch_drawSpectators", "1");
     }
 
-    if (version->integer < 7) {
-        if (Cvar_Flags("s_mixPreStep") != CVAR_NONEXISTENT && !strcmp(Cvar_VariableString("s_mixPreStep"), "0.05"))
-            Cvar_Set("s_mixPreStep", "0.02");
-    }
-
-    if (version->integer < 8) {
+    if (version->integer < 9) {
+        if (!(Cvar_Flags("rate") & CVAR_STARTUP) && !strcmp(Cvar_VariableString("rate"), "25000"))
+            Cvar_Set("rate", "50000");
+#ifdef _WIN32
+        if (!(Cvar_Flags("r_smp") & CVAR_STARTUP) && !strcmp(Cvar_VariableString("r_smp"), "0"))
+            Cvar_Set("r_smp", "1");
+#endif
         static const struct {
             const char* name;
             const char* oldValue;
@@ -2008,8 +2015,10 @@ void Com_ExecuteCfg(void) {
 #endif
         }
 
+        cvar_startup = qtrue;
         Cbuf_ExecuteText(EXEC_NOW, "exec autoexec.cfg\n");
         Cbuf_Execute();
+        cvar_startup = qfalse;
 
         if (readConfig) {
             Com_MigrateConfig();
@@ -2461,9 +2470,6 @@ int Com_TimeVal(int minMsec) {
 #define COM_FT_MAX 8192
 #define COM_FT_SHOW 12
 
-enum { COM_FT_WAIT, COM_FT_LATENCY, COM_FT_INPUT, COM_FT_EVENTS, COM_FT_SERVER, COM_FT_GAME, COM_FT_RENDER,
-       COM_FT_STEAM, COM_FT_SERVICES, COM_FT_CONFIG, COM_FT_OTHER, COM_FT_PARTS };
-
 static const char* const com_ftPartNames[COM_FT_PARTS] = {"wait",  "latency", "input",    "events", "server", "game",
                                                           "render", "steam",  "services", "config", "other"};
 
@@ -2479,7 +2485,7 @@ static int com_ftCount;
 static void Com_FrameTimePart(int part) {
     int64_t now;
 
-    if (!com_ftWanted) {
+    if (!com_ftWanted && !com_benchmarking) {
         return;
     }
     now = Sys_Microseconds();
@@ -2491,14 +2497,14 @@ static void Com_FrameTimePart(int part) {
 }
 
 void Com_FrameTimeRender(int64_t us) {
-    if (!com_ftWanted || !com_ftMark) {
+    if ((!com_ftWanted && !com_benchmarking) || !com_ftMark) {
         return;
     }
     com_ftCurrent[COM_FT_RENDER] += (int)us;
     com_ftDeduct += us;
 }
 
-static void Com_FrameTimeParts(char* out, int size, const int* parts) {
+void Com_FrameTimeParts(char* out, int size, const int* parts) {
     int i;
 
     out[0] = '\0';
@@ -2688,7 +2694,7 @@ static void Com_LowsSample(void) {
 static void Com_FrameTimeSample(void) {
     int64_t now;
 
-    if (!com_ftWanted) {
+    if (!com_ftWanted && !com_benchmarking) {
         return;
     }
     now = Sys_Microseconds();
@@ -2697,13 +2703,18 @@ static void Com_FrameTimeSample(void) {
     }
     com_ftDeduct = 0;
     com_ftMark = now;
-    if (com_ftLast) {
+    if (com_ftLast && com_ftWanted) {
         Com_Memcpy(com_ftParts[com_ftCount], com_ftCurrent, sizeof(com_ftCurrent));
         com_ftSamples[com_ftCount++] = now - com_ftLast;
     }
+#ifndef DEDICATED
+    if (com_ftLast && com_benchmarking) {
+        CL_BenchmarkSample((int)MIN(now - com_ftLast, 60000000), com_ftCurrent);
+    }
+#endif
     Com_Memset(com_ftCurrent, 0, sizeof(com_ftCurrent));
     com_ftLast = now;
-    if (com_ftCount >= com_ftWanted) {
+    if (com_ftWanted && com_ftCount >= com_ftWanted) {
         Com_FrameTimesReport();
         com_ftWanted = 0;
         com_ftCount = 0;
@@ -2880,7 +2891,10 @@ void Com_Frame(void) {
 
     capUs = 0;
     com_subMsec = qfalse;
-    if (!com_timedemo->integer && !com_uncappedFrames) {
+    if (com_benchmarking) {
+        minMsec = 0;
+        com_subMsec = qtrue;
+    } else if (!com_timedemo->integer && !com_uncappedFrames) {
         if (com_dedicated->integer)
             minMsec = SV_FrameMsec();
         else {

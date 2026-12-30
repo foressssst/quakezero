@@ -38,6 +38,12 @@ typedef struct sndBuffer_s {
     int size;
 } sndBuffer;
 
+typedef struct {
+    int left;
+    int right;
+    int end;
+} mixGain_t;
+
 typedef struct sfx_s {
     sndBuffer* soundData;
     qboolean defaultSound;
@@ -46,19 +52,14 @@ typedef struct sfx_s {
     int soundChannels;
     char soundName[MAX_QPATH];
     int lastTimeUsed;
+    mixGain_t mixed;
     struct sfx_s* next;
 } sfx_t;
 
 typedef struct {
     int channels;
-    int samples;
-    int fullsamples;
-    int submission_chunk;
     int samplebits;
-    int isfloat;
     int speed;
-    int writeLead;
-    byte* buffer;
 } dma_t;
 
 #define START_SAMPLE_IMMEDIATE 0x7fffffff
@@ -76,12 +77,14 @@ typedef struct loopSound_s {
     sfx_t* sfx;
     int mergeFrame;
     qboolean active;
+    qboolean listed;
     int framenum;
     vec3_t velocity;
     qboolean doppler;
     float dopplerScale;
     float oldDopplerScale;
     hrtfState_t hrtf;
+    mixGain_t mixed;
 } loopSound_t;
 
 typedef struct
@@ -99,6 +102,7 @@ typedef struct
     float dopplerScale;
     float oldDopplerScale;
     hrtfState_t* hrtf;
+    mixGain_t* mixed;
 } channel_t;
 
 #define WAV_FORMAT_PCM 1
@@ -149,13 +153,15 @@ void SNDDMA_Mute(qboolean mute);
 
 qboolean SNDDMA_Init(void);
 
-int SNDDMA_GetDMAPos(void);
-
 void SNDDMA_Shutdown(void);
 
-void SNDDMA_BeginPainting(void);
+void SNDDMA_Lock(void);
 
-void SNDDMA_Submit(void);
+void SNDDMA_Unlock(void);
+
+void SNDDMA_PlayRecorded(const byte* data, int bytes);
+
+qboolean S_MixSound(byte* out, int frames);
 
 #define MAX_CHANNELS 256
 
@@ -173,6 +179,8 @@ extern dma_t dma;
 #define MAX_RAW_STREAMS 1
 extern portable_samplepair_t s_rawsamples[MAX_RAW_STREAMS][MAX_RAW_SAMPLES];
 extern int s_rawend[MAX_RAW_STREAMS];
+
+void S_RestartRawSamples(void);
 
 #define MAX_VOICE_CHANNELS 5
 #define MAX_VOICE_SAMPLES 16384
@@ -204,7 +212,7 @@ sndBuffer* SND_malloc(void);
 void SND_setup(void);
 void SND_shutdown(void);
 
-void S_PaintChannels(int endtime);
+void S_PaintChannels(byte* out, int endtime);
 
 qboolean S_HrtfActive(void);
 qboolean S_HrtfPaint(const channel_t* ch, const sfx_t* sc, int count, int sampleOffset, portable_samplepair_t* samp, int vol, qboolean loop);

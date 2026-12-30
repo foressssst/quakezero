@@ -20,6 +20,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "tr_local.h"
+#include "../renderercommon/tr_worldlist.h"
 
 static qboolean	R_CullTriSurf( srfTriangles_t *cv ) {
 	int 	boxCull;
@@ -236,12 +237,12 @@ static int R_DlightGrid( srfGridMesh_t *grid, int dlightBits ) {
 			continue;
 		}
 		dl = &tr.refdef.dlights[i];
-		if ( dl->origin[0] - dl->radius > grid->meshBounds[1][0]
-			|| dl->origin[0] + dl->radius < grid->meshBounds[0][0]
-			|| dl->origin[1] - dl->radius > grid->meshBounds[1][1]
-			|| dl->origin[1] + dl->radius < grid->meshBounds[0][1]
-			|| dl->origin[2] - dl->radius > grid->meshBounds[1][2]
-			|| dl->origin[2] + dl->radius < grid->meshBounds[0][2] ) {
+		if ( dl->transformed[0] - dl->radius > grid->meshBounds[1][0]
+			|| dl->transformed[0] + dl->radius < grid->meshBounds[0][0]
+			|| dl->transformed[1] - dl->radius > grid->meshBounds[1][1]
+			|| dl->transformed[1] + dl->radius < grid->meshBounds[0][1]
+			|| dl->transformed[2] - dl->radius > grid->meshBounds[1][2]
+			|| dl->transformed[2] + dl->radius < grid->meshBounds[0][2] ) {
 			dlightBits &= ~( 1 << i );
 		}
 	}
@@ -257,32 +258,6 @@ static int R_DlightGrid( srfGridMesh_t *grid, int dlightBits ) {
 static int R_DlightTrisurf( srfTriangles_t *surf, int dlightBits ) {
 	surf->dlightBits[ tr.smpFrame ] = dlightBits;
 	return dlightBits;
-#if 0
-	int			i;
-	const dlight_t	*dl;
-
-	for ( i = 0 ; i < tr.refdef.num_dlights ; i++ ) {
-		if ( ! ( dlightBits & ( 1 << i ) ) ) {
-			continue;
-		}
-		dl = &tr.refdef.dlights[i];
-		if ( dl->origin[0] - dl->radius > grid->meshBounds[1][0]
-			|| dl->origin[0] + dl->radius < grid->meshBounds[0][0]
-			|| dl->origin[1] - dl->radius > grid->meshBounds[1][1]
-			|| dl->origin[1] + dl->radius < grid->meshBounds[0][1]
-			|| dl->origin[2] - dl->radius > grid->meshBounds[1][2]
-			|| dl->origin[2] + dl->radius < grid->meshBounds[0][2] ) {
-			dlightBits &= ~( 1 << i );
-		}
-	}
-
-	if ( !dlightBits ) {
-		tr.pc.c_dlightSurfacesCulled++;
-	}
-
-	grid->dlightBits[ tr.smpFrame ] = dlightBits;
-	return dlightBits;
-#endif
 }
 
 static int R_DlightSurface( msurface_t *surf, int dlightBits ) {
@@ -327,10 +302,7 @@ static void R_AddWorldSurface( msurface_t *surf, int dlightBits ) {
 #endif
 
 #ifdef USE_LEGACY_DLIGHTS
-	if ( dlightBits ) {
-		dlightBits = R_DlightSurface( surf, dlightBits );
-		dlightBits = ( dlightBits != 0 );
-	}
+	dlightBits = ( R_DlightSurface( surf, dlightBits ) != 0 );
 
 	R_AddDrawSurf( surf->data, surf->shader, surf->fogIndex, dlightBits );
 #endif
@@ -361,64 +333,29 @@ static void R_AddLitSurface( msurface_t *surf, const dlight_t *light )
 	R_AddLitSurf( surf->data, surf->shader, surf->fogIndex );
 }
 
-static void R_RecursiveLightNode( const mnode_t* node )
-{
-	qboolean children[2];
-	msurface_t** mark;
-	msurface_t* surf;
-	float d;
-	int c;
-	do {
-		if ( node->visframe != tr.visCount )
-			return;
+static void R_LightWorldSurfaces( const worldList_t *list, const uint32_t *visible, const dlight_t *dl ) {
+	worldLight_t light;
+	uint32_t bits;
+	int w;
 
-		if ( node->contents != CONTENTS_NODE )
-			break;
+	World_SetLight( &light, dl->origin, dl->linear ? dl->origin2 : dl->origin, dl->radius );
 
-		children[0] = children[1] = qfalse;
-
-		d = DotProduct( tr.light->origin, node->plane->normal ) - node->plane->dist;
-		if ( d > -tr.light->radius ) {
-			children[0] = qtrue;
+	for ( w = 0; w < list->numWords; w++ ) {
+		if ( !visible[w] ) {
+			continue;
 		}
-		if ( d < tr.light->radius ) {
-			children[1] = qtrue;
-		}
+		for ( bits = World_WordLit( list->boxes, w, visible[w], &light ); bits; bits &= bits - 1 ) {
+			const msurface_t *surf = list->surfaces[ w * 32 + World_FirstBit( bits ) ];
 
-		if ( tr.light->linear ) {
-			d = DotProduct( tr.light->origin2, node->plane->normal ) - node->plane->dist;
-			if ( d > -tr.light->radius ) {
-				children[0] = qtrue;
+			if ( surf->shader->lightingStage < 0 ) {
+				continue;
 			}
-			if ( d < tr.light->radius ) {
-				children[1] = qtrue;
+			if ( R_LightCullSurface( surf->data, dl ) ) {
+				tr.pc.c_lit_culls++;
+				continue;
 			}
+			R_AddLitSurf( surf->data, surf->shader, surf->fogIndex );
 		}
-
-		if ( children[0] && children[1] ) {
-			R_RecursiveLightNode( node->children[0] );
-			node = node->children[1];
-		}
-		else if ( children[0] ) {
-			node = node->children[0];
-		}
-		else if ( children[1] ) {
-			node = node->children[1];
-		}
-		else {
-			return;
-		}
-
-	} while ( 1 );
-
-	tr.pc.c_lit_leafs++;
-
-	c = node->nummarksurfaces;
-	mark = node->firstmarksurface;
-	while ( c-- ) {
-		surf = *mark;
-		R_AddLitSurface( surf, tr.light );
-		mark++;
 	}
 }
 #endif
@@ -478,136 +415,6 @@ void R_AddBrushModelSurfaces ( trRefEntity_t *ent ) {
 #endif
 }
 
-static void R_RecursiveWorldNode( mnode_t *node, unsigned int planeBits, unsigned int dlightBits ) {
-
-	do {
-		unsigned int newDlights[2];
-
-		if (node->visframe != tr.visCount) {
-			return;
-		}
-
-		if ( !r_nocull->integer ) {
-			int		r;
-
-			if ( planeBits & 1 ) {
-				r = BoxOnPlaneSide(node->mins, node->maxs, &tr.viewParms.frustum[0]);
-				if (r == 2) {
-					return;
-				}
-				if ( r == 1 ) {
-					planeBits &= ~1;
-				}
-			}
-
-			if ( planeBits & 2 ) {
-				r = BoxOnPlaneSide(node->mins, node->maxs, &tr.viewParms.frustum[1]);
-				if (r == 2) {
-					return;
-				}
-				if ( r == 1 ) {
-					planeBits &= ~2;
-				}
-			}
-
-			if ( planeBits & 4 ) {
-				r = BoxOnPlaneSide(node->mins, node->maxs, &tr.viewParms.frustum[2]);
-				if (r == 2) {
-					return;
-				}
-				if ( r == 1 ) {
-					planeBits &= ~4;
-				}
-			}
-
-			if ( planeBits & 8 ) {
-				r = BoxOnPlaneSide(node->mins, node->maxs, &tr.viewParms.frustum[3]);
-				if (r == 2) {
-					return;
-				}
-				if ( r == 1 ) {
-					planeBits &= ~8;
-				}
-			}
-
-		}
-
-		if ( node->contents != CONTENTS_NODE ) {
-			break;
-		}
-
-		newDlights[0] = 0;
-		newDlights[1] = 0;
-#ifdef USE_LEGACY_DLIGHTS
-#ifdef USE_PMLIGHT
-		if ( !R_GetDlightMode() )
-#endif
-		if ( dlightBits ) {
-			int	i;
-
-			for ( i = 0 ; i < tr.refdef.num_dlights ; i++ ) {
-				const dlight_t	*dl;
-				float		dist;
-
-				if ( dlightBits & ( 1 << i ) ) {
-					dl = &tr.refdef.dlights[i];
-					dist = DotProduct( dl->origin, node->plane->normal ) - node->plane->dist;
-
-					if ( dist > -dl->radius ) {
-						newDlights[0] |= ( 1 << i );
-					}
-					if ( dist < dl->radius ) {
-						newDlights[1] |= ( 1 << i );
-					}
-				}
-			}
-		}
-#endif
-
-		R_RecursiveWorldNode( node->children[0], planeBits, newDlights[0] );
-
-		node = node->children[1];
-#ifdef USE_LEGACY_DLIGHTS
-		dlightBits = newDlights[1];
-#endif
-	} while ( 1 );
-
-	{
-		int			c;
-		msurface_t	*surf, **mark;
-
-		tr.pc.c_leafs++;
-
-		if ( node->mins[0] < tr.viewParms.visBounds[0][0] ) {
-			tr.viewParms.visBounds[0][0] = node->mins[0];
-		}
-		if ( node->mins[1] < tr.viewParms.visBounds[0][1] ) {
-			tr.viewParms.visBounds[0][1] = node->mins[1];
-		}
-		if ( node->mins[2] < tr.viewParms.visBounds[0][2] ) {
-			tr.viewParms.visBounds[0][2] = node->mins[2];
-		}
-
-		if ( node->maxs[0] > tr.viewParms.visBounds[1][0] ) {
-			tr.viewParms.visBounds[1][0] = node->maxs[0];
-		}
-		if ( node->maxs[1] > tr.viewParms.visBounds[1][1] ) {
-			tr.viewParms.visBounds[1][1] = node->maxs[1];
-		}
-		if ( node->maxs[2] > tr.viewParms.visBounds[1][2] ) {
-			tr.viewParms.visBounds[1][2] = node->maxs[2];
-		}
-
-		mark = node->firstmarksurface;
-		c = node->nummarksurfaces;
-		while (c--) {
-			surf = *mark;
-			R_AddWorldSurface( surf, dlightBits );
-			mark++;
-		}
-	}
-}
-
 static mnode_t *R_PointInLeaf( const vec3_t p ) {
 	mnode_t		*node;
 	float		d;
@@ -660,66 +467,98 @@ qboolean R_inPVS( const vec3_t p1, const vec3_t p2 ) {
 	return qtrue;
 }
 
-static void R_MarkLeaves (void) {
-	const byte	*vis;
-	mnode_t	*leaf, *parent;
-	int		i;
-	int		cluster;
+static void R_MarkLeaves( worldList_t *list ) {
+	const mnode_t *leaf;
 
-	if ( r_lockpvs->integer ) {
+	if ( r_lockpvs->integer && list->set ) {
 		return;
 	}
 
 	leaf = R_PointInLeaf( tr.viewParms.pvsOrigin );
-	cluster = leaf->cluster;
 
-	if ( tr.viewCluster == cluster && !tr.refdef.areamaskModified 
-		&& !r_showcluster->modified ) {
-		return;
-	}
-
-	if ( r_showcluster->modified || r_showcluster->integer ) {
+	if ( r_showcluster->modified || ( r_showcluster->integer && leaf->cluster != tr.viewCluster ) ) {
 		r_showcluster->modified = qfalse;
 		if ( r_showcluster->integer ) {
-			ri.Printf( PRINT_ALL, "cluster:%i  area:%i\n", cluster, leaf->area );
+			ri.Printf( PRINT_ALL, "cluster:%i  area:%i\n", leaf->cluster, leaf->area );
 		}
 	}
 
-	tr.visCount++;
-	tr.viewCluster = cluster;
+	tr.viewCluster = leaf->cluster;
+	World_UseSet( list, tr.world, r_novis->integer ? -1 : leaf->cluster, R_ClusterPVS( leaf->cluster ), tr.refdef.areamask );
+}
 
-	if ( r_novis->integer || tr.viewCluster == -1 ) {
-		for (i=0 ; i<tr.world->numnodes ; i++) {
-			if (tr.world->nodes[i].contents != CONTENTS_SOLID) {
-				tr.world->nodes[i].visframe = tr.visCount;
+static void R_HideCurves( const worldList_t *list, uint32_t *visible ) {
+	uint32_t bits;
+	int w;
+
+	for ( w = 0; w < list->numWords; w++ ) {
+		for ( bits = visible[w]; bits; bits &= bits - 1 ) {
+			const int bit = World_FirstBit( bits );
+
+			if ( *list->surfaces[ w * 32 + bit ]->data == SF_GRID ) {
+				visible[w] &= ~( 1u << bit );
 			}
 		}
-		return;
 	}
+}
 
-	vis = R_ClusterPVS (tr.viewCluster);
+static void R_AddRunSurfaces( const worldList_t *list, const worldRun_t *run, const worldView_t *view, const uint32_t *only ) {
+	const int last = run->first + run->count - 1;
+	uint32_t bits;
+	int w;
 
-	for (i=0,leaf=tr.world->nodes ; i<tr.world->numnodes ; i++, leaf++) {
-		cluster = leaf->cluster;
-		if ( cluster < 0 || cluster >= tr.world->numClusters ) {
-			continue;
+	for ( w = run->first >> 5; w <= last >> 5; w++ ) {
+		bits = World_Word( view->visible, w, run->first, last );
+		if ( only ) {
+			bits &= only[w];
+		}
+		for ( ; bits; bits &= bits - 1 ) {
+			const int bit = World_FirstBit( bits );
+			surfaceType_t *surface = list->surfaces[ w * 32 + bit ]->data;
+			int lit = 0;
+
+#ifdef USE_LEGACY_DLIGHTS
+			const int dlightBits = view->lit[w] & ( 1u << bit ) ? view->runLights[ run - list->runs ] : 0;
+
+			if ( *surface == SF_FACE ) {
+				( (srfSurfaceFace_t *)surface )->dlightBits[ tr.smpFrame ] = dlightBits;
+			} else if ( *surface == SF_GRID ) {
+				( (srfGridMesh_t *)surface )->dlightBits[ tr.smpFrame ] = dlightBits;
+			} else if ( *surface == SF_TRIANGLES ) {
+				( (srfTriangles_t *)surface )->dlightBits[ tr.smpFrame ] = dlightBits;
+			}
+			lit = dlightBits ? 1 : 0;
+#endif
+			R_AddDrawSurf( surface, run->shader, run->fogIndex, lit );
+		}
+	}
+}
+
+static void R_AddWorldRuns( const worldList_t *list, const worldView_t *view ) {
+	int i, w;
+
+	for ( i = 0; i < list->numRuns; i++ ) {
+		const worldRun_t *run = &list->runs[i];
+		const int last = run->first + run->count - 1;
+		uint32_t dark = 0, lit = 0;
+
+		for ( w = run->first >> 5; w <= last >> 5 && ( !dark || view->hasLit ); w++ ) {
+			const uint32_t seen = World_Word( view->visible, w, run->first, last );
+
+			dark |= seen & ~view->lit[w];
+			lit |= seen & view->lit[w];
 		}
 
-		if ( !(vis[cluster>>3] & (1<<(cluster&7))) ) {
-			continue;
+		if ( view->runs && run->inVBO && run->shader->sort > SS_PORTAL && !run->shader->remappedShader ) {
+			if ( dark ) {
+				R_AddDrawSurf( &view->runs[i].surfaceType, run->shader, run->fogIndex, 0 );
+			}
+			if ( lit ) {
+				R_AddRunSurfaces( list, run, view, view->lit );
+			}
+		} else if ( dark | lit ) {
+			R_AddRunSurfaces( list, run, view, NULL );
 		}
-
-		if ( leaf->area >= 0 && (tr.refdef.areamask[leaf->area>>3] & (1<<(leaf->area&7))) ) {
-			continue;
-		}
-
-		parent = leaf;
-		do {
-			if (parent->visframe == tr.visCount)
-				break;
-			parent->visframe = tr.visCount;
-			parent = parent->parent;
-		} while (parent);
 	}
 }
 
@@ -781,10 +620,11 @@ static void R_LightAdvertisements( const dlight_t *dl ) {
 #endif
 
 void R_AddWorldSurfaces( void ) {
-#ifdef USE_PMLIGHT
-	dlight_t* dl;
+	worldList_t *list;
+	worldView_t *view;
+	worldPlane_t planes[4], leafPlanes[4];
+	int numPlanes = 0;
 	int i;
-#endif
 
 	if ( !r_drawworld->integer ) {
 		return;
@@ -797,15 +637,44 @@ void R_AddWorldSurfaces( void ) {
 	tr.currentEntityNum = REFENTITYNUM_WORLD;
 	tr.shiftedEntityNum = tr.currentEntityNum << QSORT_REFENTITYNUM_SHIFT;
 
-	R_MarkLeaves ();
+	list = tr.world->list;
+	view = &list->views[ tr.smpFrame ][ MIN( tr.worldViews, WORLD_VIEWS ) ];
+	tr.worldViews++;
+
+	R_MarkLeaves( list );
+
+	if ( !r_nocull->integer ) {
+		for ( ; numPlanes < 4; numPlanes++ ) {
+			const cplane_t *frust = &tr.viewParms.frustum[numPlanes];
+
+			World_SetPlane( &leafPlanes[numPlanes], frust->normal, frust->dist );
+			World_SetPlane( &planes[numPlanes], frust->normal, frust->dist - 1.0f );
+		}
+	}
 
 	ClearBounds( tr.viewParms.visBounds[0], tr.viewParms.visBounds[1] );
+	tr.pc.c_leafs += World_CullLeafs( list, view->leafs, leafPlanes, numPlanes, tr.viewParms.visBounds );
+
+	World_Cull( list, view->visible, planes, numPlanes, numPlanes && r_facePlaneCull->integer ? tr.or.viewOrigin : NULL );
+	World_CullLoose( list, view );
+	if ( r_nocurves->integer ) {
+		R_HideCurves( list, view->visible );
+	}
 
 	if ( tr.refdef.num_dlights > MAX_DLIGHTS ) {
 		tr.refdef.num_dlights = MAX_DLIGHTS;
 	}
 
-	R_RecursiveWorldNode( tr.world->nodes, 15, ( 1ULL << tr.refdef.num_dlights ) - 1 );
+#ifdef USE_LEGACY_DLIGHTS
+	R_TransformDlights( tr.refdef.num_dlights, tr.refdef.dlights, &tr.viewParms.world );
+#ifdef USE_PMLIGHT
+	World_LightView( list, tr.world, view, tr.refdef.dlights, R_GetDlightMode() ? 0 : tr.refdef.num_dlights, tr.or.viewOrigin );
+#else
+	World_LightView( list, tr.world, view, tr.refdef.dlights, tr.refdef.num_dlights, tr.or.viewOrigin );
+#endif
+#endif
+
+	R_AddWorldRuns( list, view );
 
 	if ( !( tr.refdef.rdflags & RDF_HYPERSPACE ) ) {
 		R_AddAdvertisements( ( 1ULL << tr.refdef.num_dlights ) - 1 );
@@ -820,7 +689,8 @@ void R_AddWorldSurfaces( void ) {
 	R_TransformDlights( tr.viewParms.num_dlights, tr.viewParms.dlights, &tr.viewParms.world );
 	for ( i = 0; i < tr.viewParms.num_dlights; i++ ) 
 	{
-		dl = &tr.viewParms.dlights[i];	
+		dlight_t *dl = &tr.viewParms.dlights[i];
+
 		dl->head = dl->tail = NULL;
 		if ( R_CullDlight( dl ) == CULL_OUT ) {
 			tr.pc.c_light_cull_out++;
@@ -829,7 +699,7 @@ void R_AddWorldSurfaces( void ) {
 		tr.pc.c_light_cull_in++;
 		tr.lightCount++;
 		tr.light = dl;
-		R_RecursiveLightNode( tr.world->nodes );
+		R_LightWorldSurfaces( list, view->visible, dl );
 		R_LightAdvertisements( dl );
 	}
 #endif

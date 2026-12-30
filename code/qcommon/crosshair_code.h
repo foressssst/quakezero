@@ -252,3 +252,78 @@ static ID_INLINE qboolean XC_Unpack(const char* text, unsigned int* raw) {
     }
     return qtrue;
 }
+
+#define XS_FILE "crosshairs.cfg"
+#define XS_MAX 64
+#define XS_NAME 24
+#define XS_CODE 64
+#define XS_TEXT (XS_MAX * (XS_CODE + XS_NAME + 2))
+
+typedef struct {
+    char code[XS_CODE];
+    char name[XS_NAME];
+} xsEntry_t;
+
+static ID_INLINE void XS_CleanName(const char* in, char* out) {
+    int n = 0;
+
+    for (; *in && n < XS_NAME - 1; in++) {
+        if (*in > ' ' ? !strchr("\";\\$", *in) : *in == ' ' && n) {
+            out[n++] = *in;
+        }
+    }
+    while (n && out[n - 1] == ' ') {
+        n--;
+    }
+    out[n] = '\0';
+}
+
+static ID_INLINE int XS_Parse(const char* text, xsEntry_t* list) {
+    unsigned int raw[XC_NUM_FIELDS];
+    int idx[XH_NUM_FIELDS];
+    char line[XS_CODE + XS_NAME];
+    int count = 0;
+
+    while (*text && count < XS_MAX) {
+        const char* end = strchr(text, '\n');
+        int len = end ? (int)(end - text) : (int)strlen(text);
+        char* name;
+
+        Q_strncpyz(line, text, MIN(len + 1, (int)sizeof(line)));
+        text += len + (end ? 1 : 0);
+        name = strchr(line, ' ');
+        if (!name) {
+            continue;
+        }
+        *name++ = '\0';
+        XS_CleanName(name, list[count].name);
+        if (list[count].name[0] && (XC_Unpack(line, raw) || XH_Decode(line, idx))) {
+            Q_strncpyz(list[count++].code, line, XS_CODE);
+        }
+    }
+    return count;
+}
+
+static ID_INLINE int XS_Print(const xsEntry_t* list, int count, char* out) {
+    int i;
+
+    out[0] = '\0';
+    for (i = 0; i < count; i++) {
+        Q_strcat(out, XS_TEXT, list[i].code);
+        Q_strcat(out, XS_TEXT, " ");
+        Q_strcat(out, XS_TEXT, list[i].name);
+        Q_strcat(out, XS_TEXT, "\n");
+    }
+    return (int)strlen(out);
+}
+
+static ID_INLINE int XS_Find(const xsEntry_t* list, int count, const char* name) {
+    int i;
+
+    for (i = 0; i < count; i++) {
+        if (!Q_stricmp(list[i].name, name)) {
+            return i;
+        }
+    }
+    return -1;
+}

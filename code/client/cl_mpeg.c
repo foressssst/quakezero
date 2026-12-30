@@ -29,7 +29,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #define CIN_MPEG_MAX_W 1920
 #define CIN_MPEG_MAX_H 1080
-#define CIN_MPEG_LEAD 0.02
+#define CIN_MPEG_LEAD 0.16
 #define CIN_MPEG_PACKETS 512
 #define CIN_MPEG_PCM 4096
 #define CIN_MPEG_STEPS 2048
@@ -354,7 +354,7 @@ void* CIN_MpegOpen(const char* path, qboolean silent, qboolean loop, int* width,
     }
     m->videoBase = av_q2d(fmt->streams[v]->time_base);
     m->audioBase = m->audio ? av_q2d(fmt->streams[a]->time_base) : 0.0;
-    m->lead = Cvar_VariableValue("s_mixahead") + CIN_MPEG_LEAD;
+    m->lead = CIN_MPEG_LEAD;
     m->loop = loop;
     CIN_MpegMatrix(m);
     m->rgba = (byte*)Z_Malloc(m->width * m->height * 4);

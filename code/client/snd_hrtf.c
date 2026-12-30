@@ -340,7 +340,7 @@ qboolean S_HrtfPaint(const channel_t* ch, const sfx_t* sc, int count, int sample
     int base, done, n, fade, i, history;
     qboolean blend;
 
-    if (!st || !S_HrtfActive() || sc->soundChannels <= 0 || sc->soundLength <= 0) {
+    if (!st || !hrtf.loaded || hrtf.speed != dma.speed || sc->soundChannels <= 0 || sc->soundLength <= 0) {
         return qfalse;
     }
 

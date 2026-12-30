@@ -47,6 +47,7 @@ void R_InitNextFrame( void ) {
 	backEndData = backEndDatas[ tr.smpFrame ];
 
 	backEndData->commands.used = 0;
+	tr.worldViews = 0;
 
 	tr.frameHasWorld = qfalse;
 
@@ -335,20 +336,8 @@ void RE_RenderScene( const refdef_t *fd ) {
 	tr.refdef.time = fd->time;
 	tr.refdef.rdflags = fd->rdflags;
 
-	tr.refdef.areamaskModified = qfalse;
 	if ( ! (tr.refdef.rdflags & RDF_NOWORLDMODEL) ) {
-		int		areaDiff;
-		int		i;
-
-		areaDiff = 0;
-		for ( i = 0; i < MAX_MAP_AREA_BYTES/sizeof(int); i++ ) {
-			areaDiff |= ((int *)tr.refdef.areamask)[i] ^ ((int *)fd->areamask)[i];
-			((int *)tr.refdef.areamask)[i] = ((int *)fd->areamask)[i];
-		}
-
-		if ( areaDiff ) {
-			tr.refdef.areamaskModified = qtrue;
-		}
+		Com_Memcpy( tr.refdef.areamask, fd->areamask, sizeof( tr.refdef.areamask ) );
 	}
 
 	tr.refdef.floatTime = (double)tr.refdef.time * 0.001;
@@ -406,6 +395,10 @@ void RE_RenderScene( const refdef_t *fd ) {
 	VectorCopy( fd->viewaxis[2], parms.or.axis[2] );
 
 	VectorCopy( fd->vieworg, parms.pvsOrigin );
+
+	if ( r_lateTurn->integer && ( fd->rdflags & RDF_LATE_TURN ) ) {
+		ri.LateTurnMark( &parms.lateTurn );
+	}
 
 #ifdef USE_VULKAN
 	lastRenderCommand = tr.lastRenderCommand;

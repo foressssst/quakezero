@@ -27,6 +27,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <math.h>
 
 #include "../renderercommon/tr_common.h"
+#include "../renderercommon/tr_dxgi.h"
+#include "../renderercommon/tr_vkcontext.h"
 #include "../sys/sys_local.h"
 #include "sdl_icon.h"
 
@@ -34,10 +36,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <windows.h>
 #endif
 
-#ifdef USE_VULKAN_API
-#include "../renderercommon/vulkan/vulkan.h"
 #include <SDL3/SDL_vulkan.h>
-#endif
 
 typedef enum {
     RSERR_OK,
@@ -57,6 +56,94 @@ static PFN_vkGetInstanceProcAddr qvkGetInstanceProcAddr;
 #endif
 
 static void GLimp_ClearProcAddresses(void);
+
+#define KEPT_VULKAN "qz.vulkan"
+
+qboolean GLimp_LeaveVulkan(const vkContext_t* context) {
+    vkContext_t* left;
+
+    if (!SDL_window || !ri.KeepWindow || !ri.KeepWindow()) {
+        return qfalse;
+    }
+    left = SDL_malloc(sizeof(*left));
+    if (!left) {
+        return qfalse;
+    }
+    *left = *context;
+    return SDL_SetPointerProperty(SDL_GetWindowProperties(SDL_window), KEPT_VULKAN, left) ? qtrue : qfalse;
+}
+
+static qboolean GLimp_TakeVulkanFrom(SDL_Window* window, vkContext_t* context) {
+    SDL_PropertiesID props = SDL_GetWindowProperties(window);
+    vkContext_t* left = SDL_GetPointerProperty(props, KEPT_VULKAN, NULL);
+
+    if (!left) {
+        return qfalse;
+    }
+    *context = *left;
+    SDL_free(left);
+    SDL_ClearProperty(props, KEPT_VULKAN);
+    return qtrue;
+}
+
+qboolean GLimp_TakeVulkan(vkContext_t* context) {
+    return GLimp_TakeVulkanFrom(SDL_window, context);
+}
+
+static void GLimp_DestroyKept(SDL_Window* window) {
+    PFN_vkGetInstanceProcAddr address = (PFN_vkGetInstanceProcAddr)SDL_Vulkan_GetVkGetInstanceProcAddr();
+    PFN_vkDestroyDevice destroyDevice;
+    PFN_vkDestroyInstance destroyInstance;
+    vkContext_t left;
+
+    if (GLimp_TakeVulkanFrom(window, &left) && address) {
+        destroyDevice = (PFN_vkDestroyDevice)address(left.instance, "vkDestroyDevice");
+        if (destroyDevice && left.device) {
+            destroyDevice(left.device, NULL);
+        }
+        SDL_Vulkan_DestroySurface(left.instance, left.surface, NULL);
+        destroyInstance = (PFN_vkDestroyInstance)address(left.instance, "vkDestroyInstance");
+        if (destroyInstance) {
+            destroyInstance(left.instance, NULL);
+        }
+    }
+    SDL_DestroyWindow(window);
+}
+
+#ifdef _WIN32
+static int GLimp_FlipKey(void) {
+    return 16 + ri.Cvar_VariableIntegerValue("r_device") + ri.Cvar_VariableIntegerValue("r_dxgiPresent") * 64 +
+           (ri.Cvar_VariableIntegerValue("r_swapInterval") < 0 ? 1024 : 0);
+}
+
+void* GLimp_WindowHandle(void) {
+    return SDL_GetPointerProperty(SDL_GetWindowProperties(SDL_window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
+}
+
+void GLimp_WindowFlipped(void) {
+    SDL_SetNumberProperty(SDL_GetWindowProperties(SDL_window), "qz.flip", GLimp_FlipKey());
+}
+
+qboolean GLimp_FlipAllowed(void) {
+    return SDL_GetNumberProperty(SDL_GetGlobalProperties(), "qz.noflip", 0) != GLimp_FlipKey() ? qtrue : qfalse;
+}
+
+qboolean GLimp_FlipFailed(void) {
+    SDL_SetNumberProperty(SDL_GetGlobalProperties(), "qz.noflip", GLimp_FlipKey());
+    return SDL_GetNumberProperty(SDL_GetWindowProperties(SDL_window), "qz.flip", 0) ? qtrue : qfalse;
+}
+#endif
+
+static qboolean GLimp_FlipWindowStays(SDL_PropertiesID props) {
+#ifdef _WIN32
+    Sint64 flip = SDL_GetNumberProperty(props, "qz.flip", 0);
+
+    return !flip || (flip == GLimp_FlipKey() && GLimp_FlipAllowed()) ? qtrue : qfalse;
+#else
+    (void)props;
+    return qtrue;
+#endif
+}
 
 static int GLimp_Api(void) {
 #ifdef USE_VULKAN_API
@@ -111,12 +198,13 @@ QGL_ARB_get_program_binary_PROCS;
 void GLimp_Shutdown(void) {
     ri.IN_Shutdown();
 
+    if (SDL_glContext != NULL) {
+        GLimp_ClearProcAddresses();
+        SDL_GL_DestroyContext(SDL_glContext);
+        SDL_glContext = NULL;
+    }
+
     if (SDL_window && ri.KeepWindow && ri.KeepWindow()) {
-        if (SDL_glContext != NULL) {
-            GLimp_ClearProcAddresses();
-            SDL_GL_DestroyContext(SDL_glContext);
-            SDL_glContext = NULL;
-        }
         SDL_window = NULL;
         return;
     }
@@ -577,6 +665,14 @@ static qboolean GLimp_SoftwarePixelFormat(void) {
 }
 #endif
 
+static void GLimp_ApplySwapInterval(void) {
+    int interval = ri.Cvar_VariableIntegerValue("cl_benchmark") ? 0 : r_swapInterval->integer;
+
+    if (!SDL_GL_SetSwapInterval(interval) && (interval >= 0 || !SDL_GL_SetSwapInterval(1))) {
+        ri.Printf(PRINT_DEVELOPER, "SDL_GL_SetSwapInterval failed: %s\n", SDL_GetError());
+    }
+}
+
 static int GLimp_SetMode(int mode, int fullscreen, qboolean noborder, qboolean fixedFunction) {
     struct GLimp_ContextType {
         int profileMask;
@@ -734,11 +830,15 @@ static int GLimp_SetMode(int mode, int fullscreen, qboolean noborder, qboolean f
 
     stencilBits = r_stencilbits->value;
     samples = r_ext_multisample->value;
+#ifdef USE_VULKAN_API
+    if (glimp_vulkan)
+        samples = 0;
+#endif
 
     if (kept) {
         SDL_PropertiesID props = SDL_GetWindowProperties(kept);
 
-        if (SDL_GetNumberProperty(props, "qz.api", 0) != GLimp_Api() ||
+        if (SDL_GetNumberProperty(props, "qz.api", 0) != GLimp_Api() || !GLimp_FlipWindowStays(props) ||
             SDL_GetNumberProperty(props, "qz.fullscreen", -1) != fullscreen ||
             SDL_GetNumberProperty(props, "qz.noborder", -1) != noborder ||
             SDL_GetNumberProperty(props, "qz.color", -1) != colorBits ||
@@ -751,7 +851,7 @@ static int GLimp_SetMode(int mode, int fullscreen, qboolean noborder, qboolean f
             (fullscreen && (SDL_GetNumberProperty(props, "qz.width", 0) != glConfig.vidWidth ||
                             SDL_GetNumberProperty(props, "qz.height", 0) != glConfig.vidHeight))) {
             SDL_GetWindowPosition(kept, &x, &y);
-            SDL_DestroyWindow(kept);
+            GLimp_DestroyKept(kept);
             kept = NULL;
         } else {
             ri.Printf(PRINT_ALL, "...keeping the window\n");
@@ -1041,9 +1141,7 @@ static int GLimp_SetMode(int mode, int fullscreen, qboolean noborder, qboolean f
         qglClear(GL_COLOR_BUFFER_BIT);
         SDL_GL_SwapWindow(SDL_window);
 
-        if (!SDL_GL_SetSwapInterval(r_swapInterval->integer) && (r_swapInterval->integer >= 0 || !SDL_GL_SetSwapInterval(1))) {
-            ri.Printf(PRINT_DEVELOPER, "SDL_GL_SetSwapInterval failed: %s\n", SDL_GetError());
-        }
+        GLimp_ApplySwapInterval();
 
         SDL_GL_GetAttribute(SDL_GL_RED_SIZE, &realColorBits[0]);
         SDL_GL_GetAttribute(SDL_GL_GREEN_SIZE, &realColorBits[1]);
@@ -1064,7 +1162,7 @@ static int GLimp_SetMode(int mode, int fullscreen, qboolean noborder, qboolean f
     SDL_DestroySurface(icon);
 
     if (kept) {
-        SDL_DestroyWindow(kept);
+        GLimp_DestroyKept(kept);
     }
 
     if (!SDL_window) {
@@ -1486,11 +1584,13 @@ static SDL_Thread* smpThread = NULL;
 static SDL_ThreadID smpThreadId;
 static SDL_Mutex* smpMutex = NULL;
 static SDL_Condition* smpCond = NULL;
+static SDL_Mutex* swapchainMutex = NULL;
 static void (*smpFunction)(void);
-static void* volatile smpData;
-static qboolean smpBusy;
-static qboolean smpQuit;
-static qboolean smpRelease;
+static void* Q_ATOMIC smpData;
+static Q_ATOMIC qboolean smpBusy;
+static Q_ATOMIC qboolean smpQuit;
+static Q_ATOMIC qboolean smpRelease;
+static qboolean smpSpin;
 static int smpOwner;
 
 static void GLimp_DestroyRenderSync(void) {
@@ -1501,6 +1601,48 @@ static void GLimp_DestroyRenderSync(void) {
     if (smpMutex) {
         SDL_DestroyMutex(smpMutex);
         smpMutex = NULL;
+    }
+    if (swapchainMutex) {
+        SDL_DestroyMutex(swapchainMutex);
+        swapchainMutex = NULL;
+    }
+}
+
+#define SMP_SPIN_US 100
+
+static void GLimp_SpinUntilWork(void) {
+    int64_t end;
+
+    if (!smpSpin) {
+        return;
+    }
+    end = ri.Microseconds() + SMP_SPIN_US;
+    while (!smpData && !smpQuit && !smpRelease && ri.Microseconds() < end) {
+        SDL_CPUPauseInstruction();
+    }
+}
+
+static void GLimp_SpinUntilIdle(void) {
+    int64_t end;
+
+    if (!smpSpin) {
+        return;
+    }
+    end = ri.Microseconds() + SMP_SPIN_US;
+    while ((smpData || smpBusy) && ri.Microseconds() < end) {
+        SDL_CPUPauseInstruction();
+    }
+}
+
+void GLimp_LockSwapchain(void) {
+    if (swapchainMutex) {
+        SDL_LockMutex(swapchainMutex);
+    }
+}
+
+void GLimp_UnlockSwapchain(void) {
+    if (swapchainMutex) {
+        SDL_UnlockMutex(swapchainMutex);
     }
 }
 
@@ -1521,7 +1663,8 @@ qboolean GLimp_SpawnRenderThread(void (*function)(void)) {
 
     smpMutex = SDL_CreateMutex();
     smpCond = SDL_CreateCondition();
-    if (!smpMutex || !smpCond) {
+    swapchainMutex = SDL_CreateMutex();
+    if (!smpMutex || !smpCond || !swapchainMutex) {
         GLimp_DestroyRenderSync();
         return qfalse;
     }
@@ -1531,6 +1674,7 @@ qboolean GLimp_SpawnRenderThread(void (*function)(void)) {
     smpBusy = qfalse;
     smpQuit = qfalse;
     smpRelease = qfalse;
+    smpSpin = SDL_GetNumLogicalCPUCores() >= 4 ? qtrue : qfalse;
     smpOwner = SMP_FRONTEND;
 
     smpThread = SDL_CreateThread(GLimp_RenderThreadMain, "render", NULL);
@@ -1583,6 +1727,12 @@ void* GLimp_RendererSleep(void) {
     smpBusy = qfalse;
     SDL_BroadcastCondition(smpCond);
 
+    if (!smpData && !smpQuit && !smpRelease) {
+        SDL_UnlockMutex(smpMutex);
+        GLimp_SpinUntilWork();
+        SDL_LockMutex(smpMutex);
+    }
+
     for (;;) {
         if (smpRelease) {
             if (smpOwner == SMP_RENDERER) {
@@ -1630,6 +1780,8 @@ void* GLimp_RendererSleep(void) {
 
 qboolean GLimp_FrontEndSleep(void) {
     qboolean waited;
+
+    GLimp_SpinUntilIdle();
 
     SDL_LockMutex(smpMutex);
     waited = (smpData || smpBusy) ? qtrue : qfalse;
@@ -1713,10 +1865,7 @@ void GLimp_EndFrame(void) {
 
     if (r_swapInterval->modified) {
         r_swapInterval->modified = qfalse;
-
-        if (!SDL_GL_SetSwapInterval(r_swapInterval->integer) && (r_swapInterval->integer >= 0 || !SDL_GL_SetSwapInterval(1))) {
-            ri.Printf(PRINT_DEVELOPER, "SDL_GL_SetSwapInterval failed: %s\n", SDL_GetError());
-        }
+        GLimp_ApplySwapInterval();
     }
 
     if (!smpThread) {

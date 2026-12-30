@@ -608,6 +608,22 @@ void Field_CharEvent(field_t* edit, int ch) {
     }
 }
 
+static void Console_Say(const char* text) {
+    static const char* const says[] = {"say ", "say_team "};
+    int i;
+
+    for (i = 0; i < (int)ARRAY_LEN(says); i++) {
+        const int n = (int)strlen(says[i]);
+
+        if (!Q_stricmpn(text, says[i], n) && strstr(text, "://") && !strpbrk(text, "\";")) {
+            Cbuf_AddText(va("%s\"%s\"\n", says[i], text + n));
+            return;
+        }
+    }
+    Cbuf_AddText(text);
+    Cbuf_AddText("\n");
+}
+
 void Console_Key(int key) {
     if (key == K_MOUSE1 && Con_MouseClick()) {
         return;
@@ -641,8 +657,7 @@ void Console_Key(int key) {
         Com_Printf("]%s\n", g_consoleField.buffer);
 
         if (g_consoleField.buffer[0] == '\\' || g_consoleField.buffer[0] == '/') {
-            Cbuf_AddText(g_consoleField.buffer + 1);
-            Cbuf_AddText("\n");
+            Console_Say(g_consoleField.buffer + 1);
         } else {
             if (!g_consoleField.buffer[0]) {
                 return;
@@ -1277,6 +1292,8 @@ static const char *CL_DemoKeyCommand(int key) {
         return "fragback\n";
     case K_F1:
         return "toggle cg_demoKeys\n";
+    case K_F2:
+        return "web_changeHash settings\n";
     case K_F9:
         return "video\n";
     case K_F10:
@@ -1292,12 +1309,17 @@ void CL_KeyDownEvent(int key, unsigned time) {
         anykeydown++;
 
     if (keys[K_ALT].down && key == K_ENTER) {
+        static int fullscreenMode = 1;
+        const int mode = Cvar_VariableIntegerValue("r_fullscreen");
+
         if (keys[K_ENTER].repeats > 1) {
             return;
         }
 
-        Cvar_SetValue("r_fullscreen",
-                      !Cvar_VariableIntegerValue("r_fullscreen"));
+        if (mode) {
+            fullscreenMode = mode;
+        }
+        Cvar_SetValue("r_fullscreen", mode ? 0 : fullscreenMode);
         Cbuf_ExecuteText(EXEC_APPEND, "vid_restart fast\n");
         return;
     }
@@ -1328,6 +1350,13 @@ void CL_KeyDownEvent(int key, unsigned time) {
         }
     }
 
+    if (key == K_ESCAPE && CL_BenchmarkActive()) {
+        CL_BenchmarkStop();
+        CL_Disconnect_f();
+        S_StopAllSounds();
+        return;
+    }
+
     if (key == K_ESCAPE) {
         if (Key_GetCatcher() & KEYCATCH_MESSAGE) {
             Message_Key(key);
@@ -1347,6 +1376,7 @@ void CL_KeyDownEvent(int key, unsigned time) {
             if (clc.state == CA_ACTIVE && !clc.demoplaying) {
                 VM_Call(uivm, UI_SET_ACTIVE_MENU, UIMENU_INGAME);
             } else if (clc.state != CA_DISCONNECTED) {
+                CL_BenchmarkStop();
                 CL_Disconnect_f();
                 S_StopAllSounds();
                 VM_Call(uivm, UI_SET_ACTIVE_MENU, UIMENU_MAIN);
@@ -1358,7 +1388,7 @@ void CL_KeyDownEvent(int key, unsigned time) {
         return;
     }
 
-    if (clc.demoplaying && !(Key_GetCatcher() & ~KEYCATCH_CGAME)) {
+    if (clc.demoplaying && !CL_BenchmarkActive() && !(Key_GetCatcher() & ~KEYCATCH_CGAME)) {
         const char *cmd = CL_DemoKeyCommand(key);
 
         if (cmd) {

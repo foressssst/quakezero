@@ -342,60 +342,64 @@ void CL_ShutdownCGame(void) {
 }
 
 #define CL_MAX_AVATARS 256
+#define CL_AVATAR_FRESH 20000
+#define CL_AVATAR_WAIT 250
+#define CL_AVATAR_WAIT_LATER 10000
 
 static struct {
     uint64_t steamId;
     qhandle_t shader;
+    int image;
+    int since;
+    int checked;
 } clAvatars[CL_MAX_AVATARS];
 static int clNumAvatars;
-
-#define CL_AVATAR_MISSES 16
-
-static struct {
-    uint64_t steamId;
-    int retry;
-} clAvatarMisses[CL_AVATAR_MISSES];
-static int clNextMiss;
+static int clNextAvatar;
 
 void CL_ClearAvatars(void) {
     clNumAvatars = 0;
-    Com_Memset(clAvatarMisses, 0, sizeof(clAvatarMisses));
+    clNextAvatar = 0;
     CL_ClubClearShaders();
 }
 
 qhandle_t CL_SteamAvatarShader(uint64_t steamId) {
     qhandle_t shader;
     byte* rgba;
-    int w, h, i;
+    int w, h, i, image, wait;
 
     if (!steamId || !re.RegisterShaderFromRaw) {
         return 0;
     }
-    for (i = 0; i < clNumAvatars; i++) {
-        if (clAvatars[i].steamId == steamId) {
+    for (i = 0; i < clNumAvatars && clAvatars[i].steamId != steamId; i++) {
+    }
+    if (i == clNumAvatars) {
+        if (clNumAvatars < CL_MAX_AVATARS) {
+            clNumAvatars++;
+        } else {
+            i = clNextAvatar;
+            clNextAvatar = (clNextAvatar + 1) % CL_MAX_AVATARS;
+        }
+        Com_Memset(&clAvatars[i], 0, sizeof(clAvatars[i]));
+        clAvatars[i].steamId = steamId;
+        clAvatars[i].since = cls.realtime;
+    } else {
+        wait = clAvatars[i].shader && cls.realtime - clAvatars[i].since > CL_AVATAR_FRESH ? CL_AVATAR_WAIT_LATER : CL_AVATAR_WAIT;
+        if (cls.realtime >= clAvatars[i].checked && cls.realtime - clAvatars[i].checked < wait) {
             return clAvatars[i].shader;
         }
     }
-    for (i = 0; i < CL_AVATAR_MISSES; i++) {
-        if (clAvatarMisses[i].steamId == steamId && cls.realtime < clAvatarMisses[i].retry &&
-            clAvatarMisses[i].retry - cls.realtime <= 1000) {
-            return 0;
-        }
+    clAvatars[i].checked = cls.realtime;
+    image = Steam_AvatarHandle(steamId);
+    if (!image || image == clAvatars[i].image || !Steam_AvatarImage(image, &rgba, &w, &h)) {
+        return clAvatars[i].shader;
     }
-    if (clNumAvatars >= CL_MAX_AVATARS || !Steam_AvatarImage(steamId, &rgba, &w, &h)) {
-        clAvatarMisses[clNextMiss].steamId = steamId;
-        clAvatarMisses[clNextMiss].retry = cls.realtime + 1000;
-        clNextMiss = (clNextMiss + 1) % CL_AVATAR_MISSES;
-        return 0;
-    }
-    shader = re.RegisterShaderFromRaw(va("steam_%llu", (unsigned long long)steamId), rgba, w, h);
+    shader = re.RegisterShaderFromRaw(va("steam_%llu_%i", (unsigned long long)steamId, image), rgba, w, h);
     Z_Free(rgba);
     if (shader) {
-        clAvatars[clNumAvatars].steamId = steamId;
-        clAvatars[clNumAvatars].shader = shader;
-        clNumAvatars++;
+        clAvatars[i].shader = shader;
+        clAvatars[i].image = image;
     }
-    return shader;
+    return clAvatars[i].shader;
 }
 
 static int FloatAsInt(float f) {
@@ -553,6 +557,9 @@ static intptr_t CL_CgameSystemCallsInner(intptr_t* args) {
             return CM_PointContents(VMA(1), args[2]);
         case CG_CM_TRANSFORMEDPOINTCONTENTS:
             return CM_TransformedPointContents(VMA(1), args[2], VMA(3), VMA(4));
+        case CG_CM_MODELREACH:
+            CM_ModelReach(args[1], VMA(2), VMA(3));
+            return 0;
         case CG_CM_BOXTRACE:
             CM_BoxTrace(VMA(1), VMA(2), VMA(3), VMA(4), VMA(5), args[6], args[7],  qfalse);
             return 0;
@@ -668,6 +675,9 @@ static intptr_t CL_CgameSystemCallsInner(intptr_t* args) {
 
         case CG_STEAM_AVATAR:
             return CL_SteamAvatarShader(((uint64_t)(unsigned int)args[2] << 32) | (unsigned int)args[1]);
+
+        case CG_BENCHMARK_VIEW:
+            return CL_BenchmarkCamera(VMA(1), VMA(2));
 
         case CG_CLUB_FLAG:
             return CL_ClubFlag(((uint64_t)(unsigned int)args[2] << 32) | (unsigned int)args[1]);

@@ -158,6 +158,10 @@ int trap_CM_PointContents(const vec3_t p, clipHandle_t model) {
     return syscall(CG_CM_POINTCONTENTS, p, model);
 }
 
+void trap_CM_ModelReach(clipHandle_t model, vec3_t mins, vec3_t maxs) {
+    syscall(CG_CM_MODELREACH, model, mins, maxs);
+}
+
 int trap_CM_TransformedPointContents(const vec3_t p, clipHandle_t model, const vec3_t origin, const vec3_t angles) {
     return syscall(CG_CM_TRANSFORMEDPOINTCONTENTS, p, model, origin, angles);
 }
@@ -383,6 +387,10 @@ void trap_GetFollowTarget(followTarget_t* target) {
 
 void trap_SetFollowTarget(const followTarget_t* target) {
     syscall(CG_SET_FOLLOW_TARGET, target);
+}
+
+qboolean trap_BenchmarkView(vec3_t origin, vec3_t angles) {
+    return (qboolean)syscall(CG_BENCHMARK_VIEW, origin, angles);
 }
 
 void trap_GetCurrentSnapshotNumber(int* snapshotNumber, int* serverTime) {

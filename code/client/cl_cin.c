@@ -197,8 +197,6 @@ static qboolean CIN_OwnFrames(void) {
 }
 static int CL_handle = -1;
 
-extern int s_soundtime;
-
 void CIN_CloseAllVideos(void) {
     int i;
 
@@ -268,7 +266,7 @@ static int CIN_PlayMpeg(const char* name, int x, int y, int w, int h, int system
     c->lastTime = Sys_Milliseconds();
     CIN_SetExtents(handle, x, y, w, h);
     if (!silent) {
-        s_rawend[0] = s_soundtime;
+        S_RestartRawSamples();
     }
     return handle;
 }
@@ -285,7 +283,7 @@ static e_status CIN_RunMpeg(int handle) {
     }
     if (msec < 0 || msec > CIN_MPEG_GAP) {
         if (!c->silent) {
-            s_rawend[0] = s_soundtime;
+            S_RestartRawSamples();
         }
         CIN_MpegResync(c->mpeg);
         msec = 0;
@@ -1105,7 +1103,7 @@ redump:
             if (!cinTable[currentHandle].silent) {
                 if (cinTable[currentHandle].numQuads == -1) {
                     S_Update();
-                    s_rawend[0] = s_soundtime;
+                    S_RestartRawSamples();
                 }
                 ssize = RllDecodeStereoToStereo(framedata, sbuf, cinTable[currentHandle].RoQFrameSize, 0, (unsigned short)cinTable[currentHandle].roq_flags);
                 S_RawSamples(0, ssize, 22050, 2, 2, (byte*)sbuf, 1.0f, -1);
@@ -1240,7 +1238,7 @@ e_status CIN_StopCinematic(int handle) {
     if (cinTable[handle].mpeg) {
         CIN_MpegClose(cinTable[handle].mpeg);
         if (!cinTable[handle].silent) {
-            s_rawend[0] = s_soundtime;
+            S_RestartRawSamples();
         }
         cinTable[handle].mpeg = NULL;
         cinTable[handle].buf = NULL;
@@ -1424,7 +1422,7 @@ int CIN_PlayCinematic(const char* arg, int x, int y, int w, int h, int systemBit
         Con_Close();
 
         if (!cinTable[currentHandle].silent) {
-            s_rawend[0] = s_soundtime;
+            S_RestartRawSamples();
         }
 
         return currentHandle;

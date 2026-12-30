@@ -147,26 +147,31 @@ void CM_TestBoxInBrush(traceWork_t* tw, cbrush_t* brush) {
 }
 
 void CM_TestInLeaf(traceWork_t* tw, cLeaf_t* leaf) {
-    int k;
-    int brushnum;
+    int k, first;
+    unsigned mask;
     cbrush_t* b;
     cPatch_t* patch;
 
-    for (k = 0; k < leaf->numLeafBrushes; k++) {
-        brushnum = cm.leafbrushes[leaf->firstLeafBrush + k];
-        b = &cm.brushes[brushnum];
-        if (b->checkcount == cm.checkcount) {
-            continue;
-        }
-        b->checkcount = cm.checkcount;
+    for (first = 0; first < leaf->numLeafBrushes; first += BOX_GROUP_SIZE) {
+        mask = CM_LeafBoxesInReach(leaf->brushBoxes, first, leaf->numLeafBrushes, &tw->box);
+        for (k = first; mask; k++, mask >>= 1) {
+            if (!(mask & 1)) {
+                continue;
+            }
+            b = &cm.brushes[cm.leafbrushes[leaf->firstLeafBrush + k]];
+            if (b->checkcount == cm.checkcount) {
+                continue;
+            }
+            b->checkcount = cm.checkcount;
 
-        if (!(b->contents & tw->contents)) {
-            continue;
-        }
+            if (!(b->contents & tw->contents)) {
+                continue;
+            }
 
-        CM_TestBoxInBrush(tw, b);
-        if (tw->trace.allsolid) {
-            return;
+            CM_TestBoxInBrush(tw, b);
+            if (tw->trace.allsolid) {
+                return;
+            }
         }
     }
 
@@ -175,11 +180,8 @@ void CM_TestInLeaf(traceWork_t* tw, cLeaf_t* leaf) {
 #else
     if (!cm_noCurves->integer) {
 #endif
-        for (k = 0; k < leaf->numLeafSurfaces; k++) {
-            patch = cm.surfaces[cm.leafsurfaces[leaf->firstLeafSurface + k]];
-            if (!patch) {
-                continue;
-            }
+        for (k = 0; k < leaf->numPatches; k++) {
+            patch = leaf->patches[k];
             if (patch->checkcount == cm.checkcount) {
                 continue;
             }
@@ -490,32 +492,36 @@ void CM_TraceThroughBrush(traceWork_t* tw, cbrush_t* brush) {
 }
 
 void CM_TraceThroughLeaf(traceWork_t* tw, cLeaf_t* leaf) {
-    int k;
-    int brushnum;
+    int k, first;
+    unsigned mask;
     cbrush_t* b;
     cPatch_t* patch;
 
-    for (k = 0; k < leaf->numLeafBrushes; k++) {
-        brushnum = cm.leafbrushes[leaf->firstLeafBrush + k];
+    for (first = 0; first < leaf->numLeafBrushes; first += BOX_GROUP_SIZE) {
+        mask = CM_LeafBoxesInReach(leaf->brushBoxes, first, leaf->numLeafBrushes, &tw->box);
+        for (k = first; mask; k++, mask >>= 1) {
+            if (!(mask & 1)) {
+                continue;
+            }
+            b = &cm.brushes[cm.leafbrushes[leaf->firstLeafBrush + k]];
+            if (b->checkcount == cm.checkcount) {
+                continue;
+            }
+            b->checkcount = cm.checkcount;
 
-        b = &cm.brushes[brushnum];
-        if (b->checkcount == cm.checkcount) {
-            continue;
-        }
-        b->checkcount = cm.checkcount;
+            if (!(b->contents & tw->contents)) {
+                continue;
+            }
 
-        if (!(b->contents & tw->contents)) {
-            continue;
-        }
+            if (!CM_BoundsIntersect(tw->bounds[0], tw->bounds[1],
+                                    b->bounds[0], b->bounds[1])) {
+                continue;
+            }
 
-        if (!CM_BoundsIntersect(tw->bounds[0], tw->bounds[1],
-                                b->bounds[0], b->bounds[1])) {
-            continue;
-        }
-
-        CM_TraceThroughBrush(tw, b);
-        if (!tw->trace.fraction) {
-            return;
+            CM_TraceThroughBrush(tw, b);
+            if (!tw->trace.fraction) {
+                return;
+            }
         }
     }
 
@@ -524,23 +530,26 @@ void CM_TraceThroughLeaf(traceWork_t* tw, cLeaf_t* leaf) {
 #else
     if (!cm_noCurves->integer) {
 #endif
-        for (k = 0; k < leaf->numLeafSurfaces; k++) {
-            patch = cm.surfaces[cm.leafsurfaces[leaf->firstLeafSurface + k]];
-            if (!patch) {
-                continue;
-            }
-            if (patch->checkcount == cm.checkcount) {
-                continue;
-            }
-            patch->checkcount = cm.checkcount;
+        for (first = 0; first < leaf->numPatches; first += BOX_GROUP_SIZE) {
+            mask = CM_LeafBoxesInReach(leaf->patchBoxes, first, leaf->numPatches, &tw->box);
+            for (k = first; mask; k++, mask >>= 1) {
+                if (!(mask & 1)) {
+                    continue;
+                }
+                patch = leaf->patches[k];
+                if (patch->checkcount == cm.checkcount) {
+                    continue;
+                }
+                patch->checkcount = cm.checkcount;
 
-            if (!(patch->contents & tw->contents)) {
-                continue;
-            }
+                if (!(patch->contents & tw->contents)) {
+                    continue;
+                }
 
-            CM_TraceThroughPatch(tw, patch);
-            if (!tw->trace.fraction) {
-                return;
+                CM_TraceThroughPatch(tw, patch);
+                if (!tw->trace.fraction) {
+                    return;
+                }
             }
         }
     }
@@ -954,6 +963,8 @@ void CM_Trace(trace_t* results, const vec3_t start, const vec3_t end, vec3_t min
             }
         }
     }
+
+    BoxGroup_Query(&tw.box, tw.bounds[0], tw.bounds[1]);
 
     if (start[0] == end[0] && start[1] == end[1] && start[2] == end[2]) {
         if (model) {

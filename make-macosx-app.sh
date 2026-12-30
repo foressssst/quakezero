@@ -212,8 +212,14 @@ cat > "${CONTENTS}/Info.plist" << PLIST
     <string>${VERSION}</string>
     <key>CGDisableCoalescedUpdates</key>
     <true/>
+    <key>GCSupportsGameMode</key>
+    <true/>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.action-games</string>
     <key>LSMinimumSystemVersion</key>
     <string>11.0</string>
+    <key>LSSupportsGameMode</key>
+    <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSRequiresAquaSystemAppearance</key>

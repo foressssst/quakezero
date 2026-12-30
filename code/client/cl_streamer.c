@@ -52,12 +52,15 @@ typedef int stSocket_t;
 
 #include "client.h"
 
-#define STRM_MAX_CONNS 16
+#define STRM_MAX_CONNS 32
 #define STRM_REQ_MAX 4096
 #define STRM_OUT_MAX (8 * 1024 * 1024)
 #define STRM_STATE_MAX (512 * 1024)
 #define STRM_READ_TIMEOUT 5000
 #define STRM_PING_TIME 15000
+#define STRM_RETRY_TIME 3000
+#define STRM_FILE_CHUNK 65536
+#define STRM_PAGES "streamer/"
 
 enum { STRM_FREE, STRM_READING, STRM_EVENTS, STRM_CLOSING };
 
@@ -70,7 +73,29 @@ typedef struct {
     int outLen;
     int outCap;
     int opened;
+    FILE* file;
+    int fileLeft;
 } stConn_t;
+
+typedef struct {
+    const char* path;
+    const char* file;
+    const char* type;
+} stPage_t;
+
+static const stPage_t stPages[] = {
+    {"/score", "overlay.html", "text/html; charset=utf-8"},
+    {"/frags", "overlay.html", "text/html; charset=utf-8"},
+    {"/players", "overlay.html", "text/html; charset=utf-8"},
+    {"/session", "overlay.html", "text/html; charset=utf-8"},
+    {"/replay", "overlay.html", "text/html; charset=utf-8"},
+    {"/streamer.css", "streamer.css", "text/css; charset=utf-8"},
+    {"/streamer.js", "streamer.js", "text/javascript; charset=utf-8"},
+    {"/panel.js", "panel.js", "text/javascript; charset=utf-8"},
+    {"/worker.js", "worker.js", "text/javascript; charset=utf-8"},
+};
+
+static const char* const stGameDirs[] = {"fonts/", "icons/", "levelshots/", "ui/assets/flags/"};
 
 static cvar_t* cl_streamerMode;
 static cvar_t* cl_streamerPort;
@@ -85,6 +110,7 @@ static int stStateLen;
 static int stNextPush;
 static int stLastWrite;
 static int stFailedPort;
+static int stNextTry;
 static int stEventCount;
 #ifdef _WIN32
 static qboolean stWsa;
@@ -112,6 +138,9 @@ static void CL_StreamerDrop(stConn_t* c) {
     if (c->sock != STRM_INVALID) {
         STRM_CLOSE(c->sock);
     }
+    if (c->file) {
+        fclose(c->file);
+    }
     free(c->out);
     Com_Memset(c, 0, sizeof(*c));
     c->sock = STRM_INVALID;
@@ -125,6 +154,9 @@ static void CL_StreamerCount(void) {
         if (stConns[i].kind == STRM_EVENTS) {
             n++;
         }
+    }
+    if (stListen == STRM_INVALID && stFailedPort) {
+        n = -1;
     }
     if (n != stEventCount) {
         stEventCount = n;
@@ -208,7 +240,7 @@ static qboolean CL_StreamerOpen(int port) {
     addr.sin_family = AF_INET;
     addr.sin_port = htons((unsigned short)port);
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (bind(s, (struct sockaddr*)&addr, sizeof(addr)) != 0 || listen(s, 8) != 0) {
+    if (bind(s, (struct sockaddr*)&addr, sizeof(addr)) != 0 || listen(s, 32) != 0) {
         STRM_CLOSE(s);
         return qfalse;
     }
@@ -312,23 +344,145 @@ static void CL_StreamerCors(const char* origin, char* out, int size) {
     }
 }
 
-static void CL_StreamerRespond(stConn_t* c, const char* status, const char* type, const char* body, int len,
-                               const char* origin) {
+static void CL_StreamerHead(stConn_t* c, const char* status, const char* type, int len, const char* cache,
+                            const char* extra) {
     char head[1024];
-    char cors[384];
 
-    CL_StreamerCors(origin, cors, sizeof(cors));
     Com_sprintf(head, sizeof(head),
                 "HTTP/1.1 %s\r\n"
                 "Content-Type: %s\r\n"
                 "Content-Length: %i\r\n"
+                "X-Content-Type-Options: nosniff\r\n"
                 "%s"
-                "Cache-Control: no-store\r\n"
+                "Cache-Control: %s\r\n"
                 "Connection: close\r\n\r\n",
-                status, type, len, cors);
+                status, type, len, extra, cache);
     CL_StreamerQueueText(c, head);
+    if (c->kind != STRM_FREE) {
+        c->kind = STRM_CLOSING;
+    }
+}
+
+static void CL_StreamerRespond(stConn_t* c, const char* status, const char* type, const char* body, int len,
+                               const char* origin) {
+    char cors[384];
+
+    CL_StreamerCors(origin, cors, sizeof(cors));
+    CL_StreamerHead(c, status, type, len, "no-store", cors);
     CL_StreamerQueue(c, body, len);
-    c->kind = STRM_CLOSING;
+}
+
+static void CL_StreamerNotFound(stConn_t* c) {
+    CL_StreamerRespond(c, "404 Not Found", "application/json", "{\"error\":\"not found\"}", 21, "");
+}
+
+static void CL_StreamerSendPage(stConn_t* c, const char* file, const char* type) {
+    char path[MAX_QPATH];
+    void* data;
+    int len;
+
+    Com_sprintf(path, sizeof(path), STRM_PAGES "%s", file);
+    len = (int)FS_ReadOfficialFile(path, &data);
+    if (len <= 0) {
+        CL_StreamerNotFound(c);
+        return;
+    }
+    CL_StreamerRespond(c, "200 OK", type, (const char*)data, len, "");
+    FS_FreeFile(data);
+}
+
+static qboolean CL_StreamerPlainName(const char* name) {
+    const char* p;
+
+    if (!name[0] || strstr(name, "..") || strlen(name) >= MAX_QPATH) {
+        return qfalse;
+    }
+    for (p = name; *p; p++) {
+        if (!Q_isalpha(*p) && !(*p >= '0' && *p <= '9') && !strchr("_-./", *p)) {
+            return qfalse;
+        }
+    }
+    return qtrue;
+}
+
+static const char* CL_StreamerGameType(const char* name) {
+    const char* ext = COM_GetExtension(name);
+
+    if (!Q_stricmp(ext, "png")) {
+        return "image/png";
+    }
+    if (!Q_stricmp(ext, "jpg")) {
+        return "image/jpeg";
+    }
+    if (!Q_stricmp(ext, "ttf")) {
+        return "font/ttf";
+    }
+    return NULL;
+}
+
+static void CL_StreamerSendGameFile(stConn_t* c, const char* name) {
+    const char* type = CL_StreamerGameType(name);
+    void* data = NULL;
+    int len = -1;
+    int i;
+
+    for (i = 0; type && i < (int)ARRAY_LEN(stGameDirs); i++) {
+        if (!Q_stricmpn(name, stGameDirs[i], strlen(stGameDirs[i])) && CL_StreamerPlainName(name)) {
+            len = (int)FS_ReadFile(name, &data);
+            break;
+        }
+    }
+    if (len > 0) {
+        CL_StreamerHead(c, "200 OK", type, len, "max-age=3600", "");
+        CL_StreamerQueue(c, (const char*)data, len);
+    } else {
+        CL_StreamerNotFound(c);
+    }
+    if (data) {
+        FS_FreeFile(data);
+    }
+}
+
+static void CL_StreamerSendReplay(stConn_t* c, const char* name) {
+    char range[64];
+    char extra[128];
+    const char* path;
+    int size, from = 0, to = 0;
+    FILE* f;
+
+    if (!CL_StreamerPlainName(name) || strchr(name, '/') || Q_stricmp(COM_GetExtension(name), "mp4")) {
+        CL_StreamerNotFound(c);
+        return;
+    }
+    path = FS_BuildOSPath(Cvar_VariableString("fs_homepath"), FS_GetCurrentGameDir(), va("videos/replays/%s", name));
+    f = Sys_FOpen(path, "rb");
+    if (!f) {
+        CL_StreamerNotFound(c);
+        return;
+    }
+    fseek(f, 0, SEEK_END);
+    size = (int)ftell(f);
+    CL_StreamerHeader(c->req, "Range", range, sizeof(range));
+    if (sscanf(range, "bytes=%d-%d", &from, &to) < 2) {
+        to = size - 1;
+    }
+    if (size <= 0 || from < 0 || from >= size || to < from) {
+        fclose(f);
+        CL_StreamerHead(c, "416 Range Not Satisfiable", "video/mp4", 0, "no-store", "");
+        return;
+    }
+    if (to >= size) {
+        to = size - 1;
+    }
+    Com_sprintf(extra, sizeof(extra), "Accept-Ranges: bytes\r\n%s",
+                range[0] ? va("Content-Range: bytes %i-%i/%i\r\n", from, to, size) : "");
+    CL_StreamerHead(c, range[0] ? "206 Partial Content" : "200 OK", "video/mp4", to - from + 1, "no-store", extra);
+    if (c->kind == STRM_FREE || fseek(f, from, SEEK_SET)) {
+        fclose(f);
+        return;
+    }
+    c->file = f;
+    c->fileLeft = to - from + 1;
 }
 
 static void CL_StreamerRoute(stConn_t* c) {
@@ -336,6 +490,7 @@ static void CL_StreamerRoute(stConn_t* c) {
     char path[256];
     char host[128];
     char origin[192];
+    char accept[256];
     char cors[384];
     char head[640];
     char* p;
@@ -373,6 +528,25 @@ static void CL_StreamerRoute(stConn_t* c) {
         CL_StreamerRespond(c, "405 Method Not Allowed", "application/json", "{\"error\":\"method\"}", 18, origin);
         return;
     }
+    CL_StreamerHeader(c->req, "Accept", accept, sizeof(accept));
+    if (!strcmp(path, "/") && strstr(accept, "text/html")) {
+        CL_StreamerSendPage(c, "panel.html", "text/html; charset=utf-8");
+        return;
+    }
+    for (i = 0; i < (int)ARRAY_LEN(stPages); i++) {
+        if (!Q_stricmp(path, stPages[i].path)) {
+            CL_StreamerSendPage(c, stPages[i].file, stPages[i].type);
+            return;
+        }
+    }
+    if (!Q_stricmpn(path, "/game/", 6)) {
+        CL_StreamerSendGameFile(c, path + 6);
+        return;
+    }
+    if (!Q_stricmpn(path, "/replays/", 9)) {
+        CL_StreamerSendReplay(c, path + 9);
+        return;
+    }
     if (!strcmp(path, "/") || !Q_stricmp(path, "/state")) {
         CL_StreamerBuildState();
         CL_StreamerRespond(c, "200 OK", "application/json; charset=utf-8", stState, stStateLen, origin);
@@ -406,18 +580,17 @@ static void CL_StreamerAccept(void) {
     int i;
 
     for (;;) {
-        s = accept(stListen, NULL, NULL);
-        if (s == STRM_INVALID) {
-            return;
-        }
         for (i = 0; i < STRM_MAX_CONNS; i++) {
             if (stConns[i].kind == STRM_FREE) {
                 break;
             }
         }
         if (i == STRM_MAX_CONNS) {
-            STRM_CLOSE(s);
-            continue;
+            return;
+        }
+        s = accept(stListen, NULL, NULL);
+        if (s == STRM_INVALID) {
+            return;
         }
         CL_StreamerNonBlocking(s);
         Com_Memset(&stConns[i], 0, sizeof(stConns[i]));
@@ -460,9 +633,25 @@ static void CL_StreamerRead(stConn_t* c) {
     }
 }
 
+static void CL_StreamerReadFile(stConn_t* c) {
+    char chunk[STRM_FILE_CHUNK];
+    int n = c->fileLeft < STRM_FILE_CHUNK ? c->fileLeft : STRM_FILE_CHUNK;
+
+    n = (int)fread(chunk, 1, n, c->file);
+    c->fileLeft -= n;
+    if (n <= 0 || c->fileLeft <= 0) {
+        fclose(c->file);
+        c->file = NULL;
+    }
+    CL_StreamerQueue(c, chunk, n);
+}
+
 static void CL_StreamerWrite(stConn_t* c) {
     int n;
 
+    if (c->file && c->outLen < STRM_FILE_CHUNK) {
+        CL_StreamerReadFile(c);
+    }
     if (c->outLen > 0) {
         n = send(c->sock, c->out, c->outLen, STRM_SEND_FLAGS);
         if (n < 0) {
@@ -476,7 +665,7 @@ static void CL_StreamerWrite(stConn_t* c) {
             c->outLen -= n;
         }
     }
-    if (c->kind == STRM_CLOSING && c->outLen == 0) {
+    if (c->kind == STRM_CLOSING && c->outLen == 0 && !c->file) {
         CL_StreamerDrop(c);
     }
 }
@@ -510,27 +699,32 @@ void CL_StreamerFrame(void) {
     }
     port = cl_streamerPort->integer;
     if (!cl_streamerMode->integer || port < 1 || port > 65535) {
-        if (stListen != STRM_INVALID) {
+        stFailedPort = 0;
+        if (stListen != STRM_INVALID || stEventCount) {
             CL_StreamerCloseAll();
         }
-        stFailedPort = 0;
         return;
     }
     if (stListen != STRM_INVALID && stListenPort != port) {
         CL_StreamerCloseAll();
     }
     if (stListen == STRM_INVALID) {
-        if (stFailedPort == port) {
+        if (stFailedPort == port && Sys_Milliseconds() < stNextTry) {
             return;
         }
         if (!CL_StreamerOpen(port)) {
+            stNextTry = Sys_Milliseconds() + STRM_RETRY_TIME;
+            if (stFailedPort == port) {
+                return;
+            }
             stFailedPort = port;
+            CL_StreamerCount();
             Com_Printf(S_COLOR_YELLOW "Streamer Mode: could not open port %i. It may already be in use. Change it with cl_streamerPort.\n", port);
             return;
         }
         stFailedPort = 0;
         stNextPush = 0;
-        Com_Printf("Streamer Mode: live data at http://127.0.0.1:%i/events\n", port);
+        Com_Printf("Streamer Mode: open http://127.0.0.1:%i in your browser to add the overlays to OBS\n", port);
     }
 
     CL_StreamerAccept();
@@ -584,6 +778,7 @@ void CL_StreamerInit(void) {
     cl_streamerRate = Cvar_Get("cl_streamerRate", "10", CVAR_ARCHIVE | CVAR_USERSAVE);
     Cvar_CheckRange(cl_streamerRate, 1, 60, qtrue);
     cl_streamerClients = Cvar_Get("cl_streamerClients", "0", CVAR_ROM);
+    Cvar_Get("cl_streamerSession", "", CVAR_ROM);
 }
 
 void CL_StreamerShutdown(void) {

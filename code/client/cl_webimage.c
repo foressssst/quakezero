@@ -40,6 +40,15 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define WEB_IMAGE_MAX_SIDE 4096
 #define WEB_FETCH_WINDOW_MS 60000
 #define WEB_FETCH_PER_WINDOW 6
+#define WEB_FETCH_TRIES 3
+#define WEB_RETRY_MS 5000
+
+typedef enum {
+    WK_NONE,
+    WK_PNG,
+    WK_JPG,
+    WK_GIF
+} webImageKind_t;
 
 typedef enum {
     WI_FREE,
@@ -59,6 +68,8 @@ typedef struct {
     int lastUsed;
     int maxBytes;
     int maxSide;
+    int tries;
+    int retry;
     volatile long result;
 
     int numFrames;
@@ -119,6 +130,80 @@ static const char* CL_WebImage_Extension(const char* url) {
     return NULL;
 }
 
+static qboolean CL_WebImage_Id(const char* p, int len, int least, int most) {
+    int i;
+
+    if (len < least || len > most) {
+        return qfalse;
+    }
+    for (i = 0; i < len; i++) {
+        if (!isalnum((unsigned char)p[i])) {
+            return qfalse;
+        }
+    }
+    return qtrue;
+}
+
+static void CL_WebImage_Source(const char* link, char* url, int size) {
+    static const char* const pages[] = {"www.imgur.com/", "m.imgur.com/", "www.giphy.com/", "www.gyazo.com/"};
+    char rest[MAX_OSPATH];
+    const char* id;
+    char* p;
+    int n;
+
+    url[0] = '\0';
+    if (!Q_stricmpn(link, "https://", 8)) {
+        link += 8;
+    } else if (!Q_stricmpn(link, "http://", 7)) {
+        link += 7;
+    } else {
+        return;
+    }
+    Q_strncpyz(rest, link, sizeof(rest));
+    n = (int)strlen(rest);
+    while (n > 0 && strchr(".,;:!?)]'", rest[n - 1])) {
+        rest[--n] = '\0';
+    }
+    p = strchr(rest, '/');
+    if (!p) {
+        return;
+    }
+    for (n = 0; n < (int)ARRAY_LEN(pages); n++) {
+        const int skip = (int)(strchr(pages[n], '.') - pages[n]) + 1;
+
+        if (!Q_stricmpn(rest, pages[n], (int)strlen(pages[n]))) {
+            memmove(rest, rest + skip, strlen(rest + skip) + 1);
+            p -= skip;
+            break;
+        }
+    }
+    for (id = ++p, n = 0; p[n] && p[n] != '?' && p[n] != '#' && p[n] != '/' && p[n] != '.'; n++) {
+    }
+    if (!Q_stricmpn(rest, "imgur.com/", 10) && CL_WebImage_Id(id, n, 5, 10) && p[n] != '/') {
+        if (p[n] == '.') {
+            Com_sprintf(url, size, "https://i.%s", rest);
+        } else {
+            Com_sprintf(url, size, "https://i.imgur.com/%.*s.png", n, id);
+        }
+    } else if (!Q_stricmpn(rest, "gyazo.com/", 10) && CL_WebImage_Id(id, n, 32, 32) && !p[n]) {
+        Com_sprintf(url, size, "https://i.gyazo.com/%.*s.png", n, id);
+    } else if (!Q_stricmpn(rest, "giphy.com/gifs/", 15)) {
+        id = strrchr(rest, '-');
+        id = id ? id + 1 : rest + 15;
+        for (n = 0; isalnum((unsigned char)id[n]); n++) {
+        }
+        if (CL_WebImage_Id(id, n, 8, 32)) {
+            Com_sprintf(url, size, "https://i.giphy.com/%.*s.gif", n, id);
+        }
+    } else {
+        Com_sprintf(url, size, "https://%s", rest);
+    }
+    n = (int)strlen(url);
+    if (!Q_stricmpn(url, "https://i.imgur.com/", 20) && n > 25 && !Q_stricmp(url + n - 5, ".gifv")) {
+        url[n - 1] = '\0';
+    }
+}
+
 static qboolean CL_WebImage_UrlOk(const char* url) {
     int len;
     int i;
@@ -132,7 +217,7 @@ static qboolean CL_WebImage_UrlOk(const char* url) {
         return qfalse;
     }
 
-    if (Q_stricmpn(url, "http://", 7) && Q_stricmpn(url, "https://", 8)) {
+    if (Q_stricmpn(url, "https://", 8)) {
         return qfalse;
     }
 
@@ -194,11 +279,6 @@ static qboolean CL_WebImage_CachePath(const char* name, char* path, int size) {
         }
     }
     return qtrue;
-}
-
-static void CL_WebImage_LocalName(const char* url, char* local, int localSize, char* base, int baseSize) {
-    Com_sprintf(base, baseSize, "%s/%08x", WEB_IMAGE_DIR, ++webImageSerial);
-    Com_sprintf(local, localSize, "%s%s", base, CL_WebImage_Extension(url));
 }
 
 typedef struct {
@@ -431,8 +511,8 @@ static qboolean CL_WebImage_DecodeGif(webImage_t* img) {
     return qtrue;
 }
 
-static qboolean CL_WebImage_Sane(const webImage_t* img) {
-    const char* ext = CL_WebImage_Extension(img->url);
+static webImageKind_t CL_WebImage_Kind(const webImage_t* img) {
+    webImageKind_t kind = WK_NONE;
     FILE* f;
     byte* data;
     long length;
@@ -440,34 +520,33 @@ static qboolean CL_WebImage_Sane(const webImage_t* img) {
 
     f = Sys_FOpen(img->tmppath, "rb");
     if (!f) {
-        return qfalse;
+        return WK_NONE;
     }
     fseek(f, 0, SEEK_END);
     length = ftell(f);
     fseek(f, 0, SEEK_SET);
     if (length < 24 || length > img->maxBytes) {
         fclose(f);
-        return qfalse;
+        return WK_NONE;
     }
     data = (byte*)malloc(length);
     if (!data || fread(data, 1, length, f) != (size_t)length) {
         fclose(f);
         free(data);
-        return qfalse;
+        return WK_NONE;
     }
     fclose(f);
 
-    if (!Q_stricmp(ext, ".png")) {
-        if (!memcmp(data, "\x89PNG\r\n\x1a\n", 8) && !memcmp(data + 12, "IHDR", 4)) {
-            w = (data[16] << 24) | (data[17] << 16) | (data[18] << 8) | data[19];
-            h = (data[20] << 24) | (data[21] << 16) | (data[22] << 8) | data[23];
-        }
-    } else if (!Q_stricmp(ext, ".gif")) {
-        if (!memcmp(data, "GIF87a", 6) || !memcmp(data, "GIF89a", 6)) {
-            w = data[6] | (data[7] << 8);
-            h = data[8] | (data[9] << 8);
-        }
+    if (!memcmp(data, "\x89PNG\r\n\x1a\n", 8) && !memcmp(data + 12, "IHDR", 4)) {
+        kind = WK_PNG;
+        w = (data[16] << 24) | (data[17] << 16) | (data[18] << 8) | data[19];
+        h = (data[20] << 24) | (data[21] << 16) | (data[22] << 8) | data[23];
+    } else if (!memcmp(data, "GIF87a", 6) || !memcmp(data, "GIF89a", 6)) {
+        kind = WK_GIF;
+        w = data[6] | (data[7] << 8);
+        h = data[8] | (data[9] << 8);
     } else if (data[0] == 0xFF && data[1] == 0xD8) {
+        kind = WK_JPG;
         pos = 2;
         while (pos + 9 < length && data[pos] == 0xFF) {
             marker = data[pos + 1];
@@ -496,7 +575,7 @@ static qboolean CL_WebImage_Sane(const webImage_t* img) {
     }
     free(data);
 
-    return w > 0 && h > 0 && w <= img->maxSide && h <= img->maxSide ? qtrue : qfalse;
+    return w > 0 && h > 0 && w <= img->maxSide && h <= img->maxSide ? kind : WK_NONE;
 }
 
 #if !defined(_WIN32) && defined(USE_CURL)
@@ -573,12 +652,17 @@ static qboolean CL_WebImage_Fetch(const char* url, const char* ospath, int maxBy
 
 static void CL_WebImage_Thread(void* argument) {
     webImage_t* img = (webImage_t*)argument;
+    webImageKind_t kind;
 
-    if (!CL_WebImage_Fetch(img->url, img->tmppath, img->maxBytes) || !CL_WebImage_Sane(img)) {
+    kind = CL_WebImage_Fetch(img->url, img->tmppath, img->maxBytes) ? CL_WebImage_Kind(img) : WK_NONE;
+    if (kind == WK_NONE) {
         remove(img->tmppath);
         CL_WebImage_SetResult(img, -1);
         return;
     }
+    img->gif = kind == WK_GIF ? qtrue : qfalse;
+    Q_strcat(img->local, sizeof(img->local), kind == WK_PNG ? ".png" : ".jpg");
+    Q_strcat(img->ospath, sizeof(img->ospath), kind == WK_PNG ? ".png" : ".jpg");
     if (img->gif) {
         qboolean ok = CL_WebImage_DecodeGif(img);
 
@@ -648,6 +732,7 @@ void CL_WebImage_Frame(void) {
                 CL_WebImage_Register(img);
             } else {
                 img->state = WI_FAILED;
+                img->retry = cls.realtime + WEB_RETRY_MS * img->tries;
             }
         } else if (img->state == WI_READY && img->gif && img->registered < img->numFrames) {
             CL_WebImage_Register(img);
@@ -655,11 +740,66 @@ void CL_WebImage_Frame(void) {
     }
 }
 
-qhandle_t CL_WebImage_Get(const char* url) {
-    webImage_t* img;
+static qboolean CL_WebImage_CanFetch(void) {
+    if (webImagesFetching >= MAX_WEB_FETCHING) {
+        return qfalse;
+    }
+    if (webFetchTimes[webFetchNext] && cls.realtime - webFetchTimes[webFetchNext] < WEB_FETCH_WINDOW_MS) {
+        return qfalse;
+    }
+#if !defined(_WIN32) && defined(USE_CURL)
+    if (!CL_cURL_Init()) {
+        return qfalse;
+    }
+    {
+        CURL* warm = qcurl_easy_init();
+
+        if (!warm) {
+            return qfalse;
+        }
+        qcurl_easy_cleanup(warm);
+    }
+#endif
+    return qtrue;
+}
+
+static void CL_WebImage_Start(webImage_t* img) {
     char tmpLocal[MAX_QPATH];
+
+    Com_sprintf(img->base, sizeof(img->base), "%s/%08x", WEB_IMAGE_DIR, ++webImageSerial);
+    Q_strncpyz(img->local, img->base, sizeof(img->local));
+    img->maxBytes = (int)Com_Clamp(64, 16384, cl_webImageMaxKB->integer) * 1024;
+    img->maxSide = cls.glconfig.maxTextureSize > 0 ? MIN(cls.glconfig.maxTextureSize, WEB_IMAGE_MAX_SIDE)
+                                                  : WEB_IMAGE_MAX_SIDE;
+    webImagesRegistered = MAX(webImagesRegistered - img->registered, 0);
+    img->registered = 0;
+    img->tries++;
+    img->retry = cls.realtime + WEB_RETRY_MS * img->tries;
+    img->state = WI_FAILED;
+
+    Com_sprintf(tmpLocal, sizeof(tmpLocal), "%s.tmp", img->base);
+    if (!CL_WebImage_CachePath(img->base, img->ospath, sizeof(img->ospath)) ||
+        !CL_WebImage_CachePath(tmpLocal, img->tmppath, sizeof(img->tmppath)) || FS_CreatePath(img->tmppath)) {
+        return;
+    }
+
+    CL_WebImage_SetResult(img, 0);
+    webFetchTimes[webFetchNext] = cls.realtime ? cls.realtime : 1;
+    webFetchNext = (webFetchNext + 1) % WEB_FETCH_PER_WINDOW;
+    img->state = WI_FETCHING;
+    if (!Sys_ThreadCreate(CL_WebImage_Thread, img)) {
+        img->state = WI_FAILED;
+        return;
+    }
+    webImagesFetching++;
+}
+
+qhandle_t CL_WebImage_Get(const char* link) {
+    webImage_t* img;
+    char url[MAX_OSPATH];
     int i, oldest, t, frame;
 
+    CL_WebImage_Source(link, url, sizeof(url));
     if (!cls.rendererStarted || !CL_WebImage_UrlOk(url)) {
         return 0;
     }
@@ -673,6 +813,9 @@ qhandle_t CL_WebImage_Get(const char* url) {
             continue;
         }
         img->lastUsed = cls.realtime;
+        if (img->state == WI_FAILED && img->tries < WEB_FETCH_TRIES && cls.realtime >= img->retry && CL_WebImage_CanFetch()) {
+            CL_WebImage_Start(img);
+        }
         if (img->state != WI_READY) {
             return 0;
         }
@@ -690,25 +833,9 @@ qhandle_t CL_WebImage_Get(const char* url) {
         return frame < img->registered && img->frames[frame] ? img->frames[frame] : img->frames[0];
     }
 
-    if (webImagesFetching >= MAX_WEB_FETCHING) {
+    if (!CL_WebImage_CanFetch()) {
         return 0;
     }
-    if (webFetchTimes[webFetchNext] && cls.realtime - webFetchTimes[webFetchNext] < WEB_FETCH_WINDOW_MS) {
-        return 0;
-    }
-#if !defined(_WIN32) && defined(USE_CURL)
-    if (!CL_cURL_Init()) {
-        return 0;
-    }
-    {
-        CURL* warm = qcurl_easy_init();
-
-        if (!warm) {
-            return 0;
-        }
-        qcurl_easy_cleanup(warm);
-    }
-#endif
 
     if (numWebImages < MAX_WEB_IMAGES) {
         img = &webImages[numWebImages++];
@@ -734,40 +861,36 @@ qhandle_t CL_WebImage_Get(const char* url) {
     }
     Com_Memset(img, 0, sizeof(*img));
     Q_strncpyz(img->url, url, sizeof(img->url));
-    CL_WebImage_LocalName(url, img->local, sizeof(img->local), img->base, sizeof(img->base));
-    img->gif = !Q_stricmp(CL_WebImage_Extension(url), ".gif") ? qtrue : qfalse;
     img->lastUsed = cls.realtime;
-    img->maxBytes = (int)Com_Clamp(64, 16384, cl_webImageMaxKB->integer) * 1024;
-    img->maxSide = cls.glconfig.maxTextureSize > 0 ? MIN(cls.glconfig.maxTextureSize, WEB_IMAGE_MAX_SIDE)
-                                                  : WEB_IMAGE_MAX_SIDE;
-
-    Com_sprintf(tmpLocal, sizeof(tmpLocal), "%s.tmp", img->base);
-    if (!CL_WebImage_CachePath(img->local, img->ospath, sizeof(img->ospath)) ||
-        !CL_WebImage_CachePath(tmpLocal, img->tmppath, sizeof(img->tmppath)) || FS_CreatePath(img->tmppath)) {
-        img->state = WI_FAILED;
-        return 0;
-    }
-
-    img->state = WI_FETCHING;
-    CL_WebImage_SetResult(img, 0);
-    webFetchTimes[webFetchNext] = cls.realtime ? cls.realtime : 1;
-    webFetchNext = (webFetchNext + 1) % WEB_FETCH_PER_WINDOW;
-
-    if (!Sys_ThreadCreate(CL_WebImage_Thread, img)) {
-        img->state = WI_FAILED;
-        return 0;
-    }
-
-    webImagesFetching++;
+    CL_WebImage_Start(img);
 
     return 0;
 }
 
-qboolean CL_WebImage_Link(const char* url) {
+qboolean CL_WebImage_Dead(const char* link) {
+    char url[MAX_OSPATH];
+    int i;
+
+    CL_WebImage_Source(link, url, sizeof(url));
+    if (!CL_WebImage_UrlOk(url) || !cl_webImages || !cl_webImages->integer) {
+        return qtrue;
+    }
+    for (i = 0; i < numWebImages; i++) {
+        if (!Q_stricmp(webImages[i].url, url)) {
+            return webImages[i].state == WI_FAILED && webImages[i].tries >= WEB_FETCH_TRIES ? qtrue : qfalse;
+        }
+    }
+    return qfalse;
+}
+
+qboolean CL_WebImage_Link(const char* link) {
+    char url[MAX_OSPATH];
+
+    CL_WebImage_Source(link, url, sizeof(url));
     if (!CL_WebImage_UrlOk(url) || !cl_webImages || !cl_webImages->integer || !CL_WebImage_HostAllowed(url)) {
         return qfalse;
     }
-    CL_WebImage_Get(url);
+    CL_WebImage_Get(link);
     return qtrue;
 }
 

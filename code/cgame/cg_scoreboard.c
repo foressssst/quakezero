@@ -135,10 +135,10 @@ static void CG_DrawClientScore(int y, score_t* score, float* color, float fade, 
                     " connecting    %s", ci->name);
     } else if (ci->team == TEAM_SPECTATOR) {
         Com_sprintf(string, sizeof(string),
-                    " SPECT %3i %4i %s", score->ping, score->time, ci->name);
+                    " SPECT %3s %4i %s", CG_PingString(score->client, score->ping), score->time, ci->name);
     } else {
         Com_sprintf(string, sizeof(string),
-                    "%5i %4i %4i %s", score->score, score->ping, score->time, ci->name);
+                    "%5i %4s %4i %s", score->score, CG_PingString(score->client, score->ping), score->time, ci->name);
     }
 
     if (score->client == cg.snap->ps.clientNum) {

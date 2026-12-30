@@ -1172,7 +1172,7 @@ void R_ModelBounds(qhandle_t handle, vec3_t mins, vec3_t maxs);
 
 void R_Modellist_f(void);
 
-#define MAX_DRAWIMAGES 2048
+#define MAX_DRAWIMAGES 8192
 #define MAX_SKINS 1024
 
 #define MAX_DRAWSURFS 0x10000
@@ -1561,6 +1561,8 @@ extern cvar_t* r_picmipExplosions;
 extern cvar_t* r_finish;
 extern cvar_t* r_maxQueuedFrames;
 extern cvar_t* r_textureMode;
+extern cvar_t* r_textureSharpness;
+extern cvar_t* r_hdIcons;
 extern cvar_t* r_offsetFactor;
 extern cvar_t* r_offsetUnits;
 

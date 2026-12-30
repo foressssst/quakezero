@@ -22,199 +22,84 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "client.h"
 #include "snd_local.h"
 
+#define GAIN_ONE 256
+
+typedef struct {
+    int left;
+    int right;
+    int leftStep;
+    int rightStep;
+} blockGain_t;
+
 static portable_samplepair_t paintbuffer[PAINTBUFFER_SIZE];
 static int snd_vol;
 
-int* snd_p;
-int snd_linear_count;
-short* snd_out;
+static int S_ClampSample(int val) {
+    val >>= 8;
+    return val > 0x7fff ? 0x7fff : val < -0x8000 ? -0x8000 : val;
+}
 
-#if !id386
-
-void S_WriteLinearBlastStereo16(void) {
+static void S_TransferPaintBuffer(byte* out, int count) {
+    int channel;
     int i;
-    int val;
-
-    for (i = 0; i < snd_linear_count; i += 2) {
-        val = snd_p[i] >> 8;
-        if (val > 0x7fff)
-            snd_out[i] = 0x7fff;
-        else if (val < -32768)
-            snd_out[i] = -32768;
-        else
-            snd_out[i] = val;
-
-        val = snd_p[i + 1] >> 8;
-        if (val > 0x7fff)
-            snd_out[i + 1] = 0x7fff;
-        else if (val < -32768)
-            snd_out[i + 1] = -32768;
-        else
-            snd_out[i + 1] = val;
-    }
-}
-#elif defined(__GNUC__)
-void S_WriteLinearBlastStereo16(void);
-#else
-
-__declspec(naked) void S_WriteLinearBlastStereo16(void) {
-    __asm {
-
- push edi
- push ebx
- mov ecx,ds:dword ptr[snd_linear_count]
- mov ebx,ds:dword ptr[snd_p]
- mov edi,ds:dword ptr[snd_out]
-LWLBLoopTop:
- mov eax,ds:dword ptr[-8+ebx+ecx*4]
- sar eax,8
- cmp eax,07FFFh
- jg LClampHigh
- cmp eax,0FFFF8000h
- jnl LClampDone
- mov eax,0FFFF8000h
- jmp LClampDone
-LClampHigh:
- mov eax,07FFFh
-LClampDone:
- mov edx,ds:dword ptr[-4+ebx+ecx*4]
- sar edx,8
- cmp edx,07FFFh
- jg LClampHigh2
- cmp edx,0FFFF8000h
- jnl LClampDone2
- mov edx,0FFFF8000h
- jmp LClampDone2
-LClampHigh2:
- mov edx,07FFFh
-LClampDone2:
- shl edx,16
- and eax,0FFFFh
- or edx,eax
- mov ds:dword ptr[-4+edi+ecx*2],edx
- sub ecx,2
- jnz LWLBLoopTop
- pop ebx
- pop edi
- ret
-    }
-}
-
-#endif
-
-void S_TransferStereo16(unsigned long* pbuf, int endtime) {
-    int lpos;
-    int ls_paintedtime;
-
-    snd_p = (int*)paintbuffer;
-    ls_paintedtime = s_paintedtime;
-
-    while (ls_paintedtime < endtime) {
-        lpos = ls_paintedtime % dma.fullsamples;
-
-        snd_out = (short*)pbuf + (lpos << 1);
-
-        snd_linear_count = dma.fullsamples - lpos;
-        if (ls_paintedtime + snd_linear_count > endtime)
-            snd_linear_count = endtime - ls_paintedtime;
-
-        snd_linear_count <<= 1;
-
-        S_WriteLinearBlastStereo16();
-
-        snd_p += snd_linear_count;
-        ls_paintedtime += (snd_linear_count >> 1);
-
-        if (CL_VideoRecording())
-            CL_WriteAVIAudioFrame((byte*)snd_out, snd_linear_count << 1);
-    }
-}
-
-void S_TransferPaintBuffer(int endtime) {
-    int out_idx;
-    int count;
-    int* p;
-    int step;
-    int val;
-    int i;
-    unsigned long* pbuf;
-
-    pbuf = (unsigned long*)dma.buffer;
 
     if (s_testsound->integer) {
-        count = (endtime - s_paintedtime);
         for (i = 0; i < count; i++)
             paintbuffer[i].left = paintbuffer[i].right = sin((s_paintedtime + i) * 0.1) * 20000 * 256;
     }
 
     if (dma.samplebits == 16 && dma.channels == 2) {
-        S_TransferStereo16(pbuf, endtime);
-    } else {
-        p = (int*)paintbuffer;
-        count = (endtime - s_paintedtime) * dma.channels;
-        out_idx = ((unsigned int)s_paintedtime * dma.channels) % dma.samples;
-        step = 3 - MIN(dma.channels, 2);
+        short* samples = (short*)out;
 
-        if ((dma.isfloat) && (dma.samplebits == 32)) {
-            float* out = (float*)pbuf;
-            for (i = 0; i < count; i++) {
-                if ((i % dma.channels) >= 2) {
-                    val = 0;
-                } else {
-                    val = *p >> 8;
-                    p += step;
-                }
-                if (val > 0x7fff)
-                    val = 0x7fff;
-                else if (val < -32767)
-                    val = -32767;
-                out[out_idx] = ((float)val) / 32767.0f;
-                out_idx = (out_idx + 1) % dma.samples;
-            }
-        } else if (dma.samplebits == 16) {
-            short* out = (short*)pbuf;
-            for (i = 0; i < count; i++) {
-                if ((i % dma.channels) >= 2) {
-                    val = 0;
-                } else {
-                    val = *p >> 8;
-                    p += step;
-                }
-                if (val > 0x7fff)
-                    val = 0x7fff;
-                else if (val < -32768)
-                    val = -32768;
-                out[out_idx] = val;
-                out_idx = (out_idx + 1) % dma.samples;
-            }
-        } else if (dma.samplebits == 8) {
-            unsigned char* out = (unsigned char*)pbuf;
-            for (i = 0; i < count; i++) {
-                if ((i % dma.channels) >= 2) {
-                    val = 0;
-                } else {
-                    val = *p >> 8;
-                    p += step;
-                }
-                if (val > 0x7fff)
-                    val = 0x7fff;
-                else if (val < -32768)
-                    val = -32768;
-                out[out_idx] = (val >> 8) + 128;
-                out_idx = (out_idx + 1) % dma.samples;
+        for (i = 0; i < count; i++) {
+            samples[i * 2] = S_ClampSample(paintbuffer[i].left);
+            samples[i * 2 + 1] = S_ClampSample(paintbuffer[i].right);
+        }
+        return;
+    }
+
+    for (i = 0; i < count; i++) {
+        for (channel = 0; channel < dma.channels; channel++) {
+            int val = channel == 0 ? S_ClampSample(paintbuffer[i].left) : channel == 1 ? S_ClampSample(paintbuffer[i].right) : 0;
+
+            if (dma.samplebits == 16) {
+                *(short*)out = val;
+                out += 2;
+            } else {
+                *out++ = (val >> 8) + 128;
             }
         }
     }
 }
 
-static void S_PaintChannelFrom16_scalar(channel_t* ch, const sfx_t* sc, int count, int sampleOffset, int bufferOffset) {
+static qboolean S_BlockGain(const channel_t* ch, int count, blockGain_t* gain) {
+    const int left = ch->leftvol * snd_vol;
+    const int right = ch->rightvol * snd_vol;
+    mixGain_t* mixed = ch->mixed;
+    const qboolean follows = (qboolean)(mixed->end == s_paintedtime);
+    const int fromLeft = follows ? mixed->left : left;
+    const int fromRight = follows ? mixed->right : right;
+
+    mixed->left = left;
+    mixed->right = right;
+    mixed->end = s_paintedtime + count;
+
+    gain->left = fromLeft * GAIN_ONE;
+    gain->right = fromRight * GAIN_ONE;
+    gain->leftStep = (left - fromLeft) * GAIN_ONE / count;
+    gain->rightStep = (right - fromRight) * GAIN_ONE / count;
+    return (qboolean)(left || right || (!ch->hrtf && (fromLeft || fromRight)));
+}
+
+static void S_PaintChannelFrom16_scalar(channel_t* ch, const sfx_t* sc, const blockGain_t* gain, int count, int sampleOffset, int bufferOffset) {
     int data, aoff, boff;
-    int leftvol, rightvol;
+    int left = gain->left + gain->leftStep * bufferOffset;
+    int right = gain->right + gain->rightStep * bufferOffset;
     int i, j;
     portable_samplepair_t* samp;
     sndBuffer* chunk;
     short* samples;
-    float ooff, fdata[2], fdiv, fleftvol, frightvol;
+    float ooff, fdata[2], fdiv;
 
     if (sc->soundChannels <= 0) {
         return;
@@ -244,17 +129,17 @@ static void S_PaintChannelFrom16_scalar(channel_t* ch, const sfx_t* sc, int coun
     }
 
     if (!ch->doppler || ch->dopplerScale == 1.0f) {
-        leftvol = ch->leftvol * snd_vol;
-        rightvol = ch->rightvol * snd_vol;
         samples = chunk->sndChunk;
         for (i = 0; i < count; i++) {
             data = samples[sampleOffset++];
-            samp[i].left += (data * leftvol) >> 8;
+            samp[i].left += (data * (left / GAIN_ONE)) >> 8;
 
             if (sc->soundChannels == 2) {
                 data = samples[sampleOffset++];
             }
-            samp[i].right += (data * rightvol) >> 8;
+            samp[i].right += (data * (right / GAIN_ONE)) >> 8;
+            left += gain->leftStep;
+            right += gain->rightStep;
 
             if (sampleOffset == SND_CHUNK_SIZE) {
                 chunk = chunk->next;
@@ -263,9 +148,6 @@ static void S_PaintChannelFrom16_scalar(channel_t* ch, const sfx_t* sc, int coun
             }
         }
     } else {
-        fleftvol = ch->leftvol * snd_vol;
-        frightvol = ch->rightvol * snd_vol;
-
         ooff = sampleOffset;
         samples = chunk->sndChunk;
 
@@ -292,21 +174,23 @@ static void S_PaintChannelFrom16_scalar(channel_t* ch, const sfx_t* sc, int coun
                 }
             }
             fdiv = 256 * (boff - aoff) / sc->soundChannels;
-            samp[i].left += (fdata[0] * fleftvol) / fdiv;
-            samp[i].right += (fdata[1] * frightvol) / fdiv;
+            samp[i].left += (fdata[0] * (left / GAIN_ONE)) / fdiv;
+            samp[i].right += (fdata[1] * (right / GAIN_ONE)) / fdiv;
+            left += gain->leftStep;
+            right += gain->rightStep;
         }
     }
 }
 
-static void S_PaintChannelFrom16(channel_t* ch, const sfx_t* sc, int count, int sampleOffset, int bufferOffset) {
+static void S_PaintChannelFrom16(channel_t* ch, const sfx_t* sc, const blockGain_t* gain, int count, int sampleOffset, int bufferOffset) {
     if (ch->hrtf &&
         S_HrtfPaint(ch, sc, count, sampleOffset, &paintbuffer[bufferOffset], snd_vol, ch >= loop_channels && ch < loop_channels + MAX_CHANNELS)) {
         return;
     }
-    S_PaintChannelFrom16_scalar(ch, sc, count, sampleOffset, bufferOffset);
+    S_PaintChannelFrom16_scalar(ch, sc, gain, count, sampleOffset, bufferOffset);
 }
 
-void S_PaintChannels(int endtime) {
+void S_PaintChannels(byte* out, int endtime) {
     int i;
     int end;
     int stream;
@@ -314,6 +198,7 @@ void S_PaintChannels(int endtime) {
     sfx_t* sc;
     int ltime, count;
     int sampleOffset;
+    blockGain_t gain;
 
     snd_vol = s_volume->value * 255;
 
@@ -323,7 +208,7 @@ void S_PaintChannels(int endtime) {
             end = s_paintedtime + PAINTBUFFER_SIZE;
         }
 
-        Com_Memset(paintbuffer, 0, sizeof(paintbuffer));
+        Com_Memset(paintbuffer, 0, (end - s_paintedtime) * sizeof(paintbuffer[0]));
         for (stream = 0; stream < MAX_RAW_STREAMS; stream++) {
             if (s_rawend[stream] >= s_paintedtime) {
                 const portable_samplepair_t* rawsamples = s_rawsamples[stream];
@@ -355,21 +240,16 @@ void S_PaintChannels(int endtime) {
                         paintbuffer[i - s_paintedtime].left += v;
                         paintbuffer[i - s_paintedtime].right += v;
                     }
-                } else {
-                    Com_DPrintf("voice channel %d: no data in the paint window\n", stream);
                 }
                 if (vc->start < s_paintedtime) {
                     vc->start = s_paintedtime;
-                    if (vc->end <= s_paintedtime) {
-                        Com_DPrintf("voice channel %d: consumed all buffered voice samples\n", stream);
-                    }
                 }
             }
         }
 
         ch = s_channels;
         for (i = 0; i < MAX_CHANNELS; i++, ch++) {
-            if (!ch->thesfx || (ch->leftvol < 0.25 && ch->rightvol < 0.25)) {
+            if (!ch->thesfx || !S_BlockGain(ch, end - s_paintedtime, &gain)) {
                 continue;
             }
 
@@ -387,13 +267,13 @@ void S_PaintChannels(int endtime) {
             }
 
             if (count > 0) {
-                S_PaintChannelFrom16(ch, sc, count, sampleOffset, ltime - s_paintedtime);
+                S_PaintChannelFrom16(ch, sc, &gain, count, sampleOffset, ltime - s_paintedtime);
             }
         }
 
         ch = loop_channels;
         for (i = 0; i < numLoopChannels; i++, ch++) {
-            if (!ch->thesfx || (!ch->leftvol && !ch->rightvol)) {
+            if (!ch->thesfx || !S_BlockGain(ch, end - s_paintedtime, &gain)) {
                 continue;
             }
 
@@ -412,13 +292,14 @@ void S_PaintChannels(int endtime) {
                 }
 
                 if (count > 0) {
-                    S_PaintChannelFrom16(ch, sc, count, sampleOffset, ltime - s_paintedtime);
+                    S_PaintChannelFrom16(ch, sc, &gain, count, sampleOffset, ltime - s_paintedtime);
                     ltime += count;
                 }
             } while (ltime < end);
         }
 
-        S_TransferPaintBuffer(end);
+        S_TransferPaintBuffer(out, end - s_paintedtime);
+        out += (end - s_paintedtime) * dma.channels * (dma.samplebits / 8);
         s_paintedtime = end;
     }
 }

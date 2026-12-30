@@ -164,6 +164,8 @@ void* GLimp_RendererSleep(void);
 qboolean GLimp_FrontEndSleep(void);
 void GLimp_FrontEndAcquire(void);
 void GLimp_WakeRenderer(void* data);
+void GLimp_LockSwapchain(void);
+void GLimp_UnlockSwapchain(void);
 
 void GLimp_LogComment(char* comment);
 void GLimp_Minimize(void);

@@ -908,14 +908,47 @@ int R_MergedHeightPoints(srfBspSurface_t* grid, int offset) {
     return qfalse;
 }
 
+#define GRID_HASH_SIZE 1024
+
+static int* s_grids;
+static int* s_nextGrid;
+static int s_firstGrid[GRID_HASH_SIZE];
+static int s_numGrids;
+
+static int R_GridHash(const srfBspSurface_t* grid) {
+    return ((int)(grid->lodOrigin[0] * 0.5f) * 73 + (int)(grid->lodOrigin[1] * 0.5f) * 179 +
+            (int)(grid->lodOrigin[2] * 0.5f) * 283 + (int)grid->lodRadius) &
+           (GRID_HASH_SIZE - 1);
+}
+
+static void R_ListGrids(void) {
+    int i, hash;
+
+    s_grids = ri.Malloc(s_worldData.numsurfaces * 2 * sizeof(*s_grids) + sizeof(*s_grids));
+    s_nextGrid = s_grids + s_worldData.numsurfaces;
+    s_numGrids = 0;
+    Com_Memset(s_firstGrid, -1, sizeof(s_firstGrid));
+    for (i = s_worldData.numsurfaces - 1; i >= 0; i--) {
+        const srfBspSurface_t* grid = (const srfBspSurface_t*)s_worldData.surfaces[i].data;
+
+        if (grid->surfaceType != SF_GRID)
+            continue;
+        hash = R_GridHash(grid);
+        s_nextGrid[i] = s_firstGrid[hash];
+        s_firstGrid[hash] = i;
+    }
+    for (i = 0; i < s_worldData.numsurfaces; i++) {
+        if (*s_worldData.surfaces[i].data == SF_GRID)
+            s_grids[s_numGrids++] = i;
+    }
+}
+
 void R_FixSharedVertexLodError_r(int start, srfBspSurface_t* grid1) {
     int j, k, l, m, n, offset1, offset2, touch;
     srfBspSurface_t* grid2;
 
-    for (j = start; j < s_worldData.numsurfaces; j++) {
+    for (j = start; j >= 0; j = s_nextGrid[j]) {
         grid2 = (srfBspSurface_t*)s_worldData.surfaces[j].data;
-        if (grid2->surfaceType != SF_GRID)
-            continue;
         if (grid2->lodFixed == 2)
             continue;
         if (grid1->lodRadius != grid2->lodRadius)
@@ -1030,14 +1063,12 @@ void R_FixSharedVertexLodError(void) {
     int i;
     srfBspSurface_t* grid1;
 
-    for (i = 0; i < s_worldData.numsurfaces; i++) {
-        grid1 = (srfBspSurface_t*)s_worldData.surfaces[i].data;
-        if (grid1->surfaceType != SF_GRID)
-            continue;
+    for (i = 0; i < s_numGrids; i++) {
+        grid1 = (srfBspSurface_t*)s_worldData.surfaces[s_grids[i]].data;
         if (grid1->lodFixed)
             continue;
         grid1->lodFixed = 2;
-        R_FixSharedVertexLodError_r(i + 1, grid1);
+        R_FixSharedVertexLodError_r(s_nextGrid[s_grids[i]], grid1);
     }
 }
 
@@ -1435,10 +1466,8 @@ int R_TryStitchingPatch(int grid1num) {
 
     numstitches = 0;
     grid1 = (srfBspSurface_t*)s_worldData.surfaces[grid1num].data;
-    for (j = 0; j < s_worldData.numsurfaces; j++) {
+    for (j = s_firstGrid[R_GridHash(grid1)]; j >= 0; j = s_nextGrid[j]) {
         grid2 = (srfBspSurface_t*)s_worldData.surfaces[j].data;
-        if (grid2->surfaceType != SF_GRID)
-            continue;
         if (grid1->lodRadius != grid2->lodRadius)
             continue;
         if (grid1->lodOrigin[0] != grid2->lodOrigin[0])
@@ -1461,15 +1490,13 @@ void R_StitchAllPatches(void) {
     numstitches = 0;
     do {
         stitched = qfalse;
-        for (i = 0; i < s_worldData.numsurfaces; i++) {
-            grid1 = (srfBspSurface_t*)s_worldData.surfaces[i].data;
-            if (grid1->surfaceType != SF_GRID)
-                continue;
+        for (i = 0; i < s_numGrids; i++) {
+            grid1 = (srfBspSurface_t*)s_worldData.surfaces[s_grids[i]].data;
             if (grid1->lodStitched)
                 continue;
             grid1->lodStitched = qtrue;
             stitched = qtrue;
-            numstitches += R_TryStitchingPatch(i);
+            numstitches += R_TryStitchingPatch(s_grids[i]);
         }
     } while (stitched);
     ri.Printf(PRINT_ALL, "stitched %d LoD cracks\n", numstitches);
@@ -1636,11 +1663,14 @@ static void R_LoadSurfaces(lump_t* surfs, lump_t* verts, lump_t* indexLump) {
         ri.FS_FreeFile(hdrVertColors);
     }
 
+    R_ListGrids();
+
 #ifdef PATCH_STITCHING
     R_StitchAllPatches();
 #endif
 
     R_FixSharedVertexLodError();
+    ri.Free(s_grids);
 
 #ifdef PATCH_STITCHING
     R_MovePatchSurfacesToHunk();

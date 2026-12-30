@@ -626,6 +626,27 @@ static void CG_FlagMarker(centity_t* cent, const gitem_t* item) {
     }
 }
 
+static void CG_SimpleItemLight(refEntity_t* ent, int itemNum) {
+    itemInfo_t* info = &cg_items[itemNum];
+    float light = cg_simpleItemsBrightness.value;
+    qhandle_t shader;
+
+    if (light == 1.0f) {
+        return;
+    }
+    if (!info->lit) {
+        info->lit = qtrue;
+        info->iconBright = trap_R_RegisterShader(va("%sBright", bg_itemlist[itemNum].icon));
+        info->iconDim = trap_R_RegisterShader(va("%sDim", bg_itemlist[itemNum].icon));
+    }
+    shader = light > 1.0f ? info->iconBright : info->iconDim;
+    if (!shader) {
+        return;
+    }
+    ent->customShader = shader;
+    ent->shaderRGBA[3] = (byte)(fabs(light - 1.0f) * 255.0f);
+}
+
 static void CG_Item(centity_t* cent) {
     refEntity_t ent;
     entityState_t* es;
@@ -650,13 +671,8 @@ static void CG_Item(centity_t* cent) {
 
     CG_DrawItemTimer(cent, item, now);
 
-    {
-        char skip[32];
-
-        trap_Cvar_VariableStringBuffer("cg_skipItems", skip, sizeof(skip));
-        if (skip[0] == '1') {
-            return;
-        }
+    if (cg_skipItems.integer) {
+        return;
     }
 
     CG_DrawPowerupPoi(cent, item, now);
@@ -703,6 +719,7 @@ static void CG_Item(centity_t* cent) {
         ent.shaderRGBA[1] = 255;
         ent.shaderRGBA[2] = 255;
         ent.shaderRGBA[3] = 255;
+        CG_SimpleItemLight(&ent, es->modelindex);
         trap_R_AddRefEntityToScene(&ent);
         return;
     }
@@ -1318,6 +1335,62 @@ static void CG_CalcEntityLerpPositions(centity_t* cent) {
     }
 }
 
+#define GUESS_EASE_MSEC 4.0f
+#define GUESS_EASE_LIMIT 40.0f
+
+static float CG_EaseLeft(const playerGuess_t* guess, int time, float fraction) {
+    const float passed = time - guess->easeTime + fraction - guess->easeFraction;
+
+    if (passed < -1.0f || passed >= GUESS_EASE_MSEC) {
+        return 0.0f;
+    }
+    return MIN(1.0f - passed / GUESS_EASE_MSEC, 1.0f);
+}
+
+static void CG_EaseGuess(centity_t* cent) {
+    playerGuess_t* guess = &cent->guess;
+    const int newest = cg.nextSnap ? cg.nextSnap->serverTime : cg.snap->serverTime;
+    const int ground = cent->currentState.groundEntityNum;
+    const qboolean known = guess->frame == cg.clientFrame - 1;
+    vec3_t raw, jump;
+    int i;
+
+    if (cent->currentState.number >= MAX_CLIENTS || cent->currentState.clientNum == cg.predictedPlayerState.clientNum) {
+        return;
+    }
+    VectorCopy(cent->lerpOrigin, raw);
+
+    if (!known || (ground != ENTITYNUM_NONE && ground != ENTITYNUM_WORLD)) {
+        VectorClear(guess->ease);
+    } else if (guess->ahead && guess->newest != newest) {
+        CG_EvaluateTrajectoryFrac(&guess->path, cg.time, jump);
+        VectorSubtract(jump, raw, jump);
+        if (VectorLength(jump) > GUESS_EASE_LIMIT) {
+            VectorClear(guess->ease);
+        } else {
+            VectorMA(jump, CG_EaseLeft(guess, guess->time, guess->fraction), guess->ease, guess->ease);
+            guess->easeTime = guess->time;
+            guess->easeFraction = guess->fraction;
+        }
+    }
+    VectorMA(raw, CG_EaseLeft(guess, cg.time, cg.timeFraction), guess->ease, cent->lerpOrigin);
+
+    guess->ahead = !cent->interpolate;
+    guess->frame = cg.clientFrame;
+    guess->newest = newest;
+    guess->time = cg.time;
+    guess->fraction = cg.timeFraction;
+    if (guess->ahead) {
+        guess->path = cent->currentState.pos;
+        CG_SteadyOrigin(cent, 0.0f, guess->path.trBase);
+        for (i = 0; i < 3; i++) {
+            if (cent->stuckAxes & (1 << i)) {
+                guess->path.trDelta[i] = 0.0f;
+            }
+        }
+    }
+}
+
 static void CG_TeamBase(centity_t* cent) {
     refEntity_t model;
     vec3_t angles;
@@ -1477,11 +1550,18 @@ static void CG_AddCEntity(centity_t* cent) {
         case ET_GENERAL:
             CG_General(cent);
             break;
-        case ET_PLAYER:
+        case ET_PLAYER: {
+            vec3_t origin;
+
+            VectorCopy(cent->lerpOrigin, origin);
+            CG_SteadyOrigin(cent, cg.frameInterpolation, cent->lerpOrigin);
+            CG_EaseGuess(cent);
             CG_SplitOwner(cent->currentState.number);
             CG_Player(cent);
             CG_SplitOwner(-1);
+            VectorCopy(origin, cent->lerpOrigin);
             break;
+        }
         case ET_ITEM:
             CG_Item(cent);
             break;

@@ -20,6 +20,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "tr_local.h"
+#include "../renderercommon/tr_simd.h"
 #define	WAVEVALUE( table, base, amplitude, phase, freq )  ((base) + table[ (int64_t)( ( ( (phase) + tess.shaderTime * (freq) ) * FUNCTABLE_SIZE ) ) & FUNCTABLE_MASK ] * (amplitude))
 
 static float *TableForFunc( genFunc_t func )
@@ -822,8 +823,15 @@ void RB_CalcEnvironmentTexCoords( float *st )
 
 	v = tess.xyz[0];
 	normal = tess.normal[0];
+	i = 0;
+#ifdef USE_SIMD
+	i = Simd_EnvironmentTexCoords( v, normal, tess.numVertexes, backEnd.or.viewOrigin, 1.0f, -1.0f, st );
+	v += i * 4;
+	normal += i * 4;
+	st += i * 2;
+#endif
 
-	for (i = 0 ; i < tess.numVertexes ; i++, v += 4, normal += 4, st += 2 ) 
+	for ( ; i < tess.numVertexes ; i++, v += 4, normal += 4, st += 2 ) 
 	{
 		VectorSubtract (backEnd.or.viewOrigin, v, viewer);
 		VectorNormalizeFast (viewer);
@@ -940,7 +948,14 @@ void RB_CalcSpecularAlpha( unsigned char *alphas ) {
 	alphas += 3;
 
 	numVertexes = tess.numVertexes;
-	for (i = 0 ; i < numVertexes ; i++, v += 4, normal += 4, alphas += 4) {
+	i = 0;
+#ifdef USE_SIMD
+	i = Simd_SpecularAlpha( v, normal, numVertexes, lightOrigin, backEnd.or.viewOrigin, alphas - 3 );
+	v += i * 4;
+	normal += i * 4;
+	alphas += i * 4;
+#endif
+	for ( ; i < numVertexes ; i++, v += 4, normal += 4, alphas += 4) {
 		float ilength;
 
 		VectorSubtract( lightOrigin, v, lightDir );
@@ -972,7 +987,7 @@ void RB_CalcSpecularAlpha( unsigned char *alphas ) {
 	}
 }
 
-static void RB_CalcDiffuseColor_scalar( unsigned char *colors )
+void RB_CalcDiffuseColor( unsigned char *colors )
 {
 	int				i, j;
 	float			*normal;
@@ -992,7 +1007,12 @@ static void RB_CalcDiffuseColor_scalar( unsigned char *colors )
 	normal = tess.normal[0];
 
 	numVertexes = tess.numVertexes;
-	for (i = 0 ; i < numVertexes ; i++, normal += 4) {
+	i = 0;
+#ifdef USE_SIMD
+	i = Simd_DiffuseColor( normal, numVertexes, lightDir, ambientLight, directedLight, ambientLightInt, colors );
+	normal += i * 4;
+#endif
+	for ( ; i < numVertexes ; i++, normal += 4) {
 		incoming = DotProduct (normal, lightDir);
 		if ( incoming <= 0 ) {
 			*(int *)&colors[i*4] = ambientLightInt;
@@ -1018,9 +1038,4 @@ static void RB_CalcDiffuseColor_scalar( unsigned char *colors )
 
 		colors[i*4+3] = 255;
 	}
-}
-
-void RB_CalcDiffuseColor( unsigned char *colors )
-{
-	RB_CalcDiffuseColor_scalar( colors );
 }

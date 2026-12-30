@@ -24,7 +24,28 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include "tr_types.h"
 
-#define REF_API_VERSION 15
+#define REF_API_VERSION 16
+
+typedef struct {
+    int gpuUs;
+    int gpuWaitUs;
+    int acquireUs;
+    int submitUs;
+    int presentUs;
+    int backUs;
+    int frontWaitUs;
+    int draws;
+    int triangles;
+    int latencyUs;
+    int turnUs;
+} refFrameStats_t;
+
+typedef struct {
+    uint64_t time;
+    float yawScale;
+    float pitchScale;
+    float guard;
+} lateTurn_t;
 
 typedef struct {
     void (*Shutdown)(qboolean destroyWindow);
@@ -100,6 +121,8 @@ typedef struct {
     void (*PrefetchSkin)(const char* name);
 
     void (*DrawTriangles2D)(int numVerts, const polyVert_t* verts, qhandle_t hShader);
+
+    void (*FrameStats)(refFrameStats_t* stats);
 } refexport_t;
 
 typedef struct {
@@ -174,6 +197,8 @@ typedef struct {
     void (*Sys_GLimpInit)(void);
     qboolean (*Sys_LowPhysicalMemory)(void);
     qboolean (*SleepMicroseconds)(int64_t usec);
+    void (*LateTurnMark)(lateTurn_t* mark);
+    void (*LateTurnRead)(const lateTurn_t* mark, float* yaw, float* pitch);
     int (*Inflate)(void* dest, uint32_t* destLen, const void* src, uint32_t srcLen);
     qboolean (*KeepWindow)(void);
 } refimport_t;

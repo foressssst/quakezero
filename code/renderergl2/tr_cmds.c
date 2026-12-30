@@ -308,10 +308,11 @@ void RE_BeginFrame(stereoFrame_t stereoFrame) {
         r_measureOverdraw->modified = qfalse;
     }
 
-    if (r_textureMode->modified) {
+    if (r_textureMode->modified || r_textureSharpness->modified) {
         R_IssuePendingRenderCommands();
         GL_TextureMode(r_textureMode->string);
         r_textureMode->modified = qfalse;
+        r_textureSharpness->modified = qfalse;
     }
 
     if (r_gamma->modified) {

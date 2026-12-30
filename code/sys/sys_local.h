@@ -40,6 +40,7 @@ unsigned int CON_LogRead(char* out, unsigned int outSize);
 #ifdef __APPLE__
 char* Sys_StripAppBundle(char* pwd);
 void Sys_DisableStateRestoration(void);
+qboolean Sys_SleepInRunLoop(int64_t usec);
 #endif
 
 char* Sys_BinaryPath(void);
