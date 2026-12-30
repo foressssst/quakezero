@@ -1161,7 +1161,9 @@ static unsigned int CG_LightningColor(void) {
 }
 
 static qboolean CG_OwnCanFire(const playerState_t* ps, int weapon) {
-    return ps->weapon == weapon && ps->stats[STAT_HEALTH] > 0 && ps->pm_type == PM_NORMAL &&
+    qboolean following = ps->pm_type == PM_SPECTATOR && (ps->pm_flags & PMF_FOLLOW);
+
+    return ps->weapon == weapon && ps->stats[STAT_HEALTH] > 0 && (ps->pm_type == PM_NORMAL || following) &&
            ps->ammo[weapon] != 0 && (ps->eFlags & EF_FIRING);
 }
 
