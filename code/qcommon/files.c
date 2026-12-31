@@ -3605,12 +3605,14 @@ static void FS_AddWorkshop(void) {
 	}
 	count = Steam_WorkshopSubscribed(items, ARRAY_LEN(items));
 	for (i = 0; i < count; i++) {
-		if (Steam_WorkshopPath(items[i], folder, sizeof(folder))) {
+		if (!Steam_WorkshopQueued(items[i]) && Steam_WorkshopPath(items[i], folder, sizeof(folder))) {
 			FS_AddWorkshopDir(folder, skipPaks, items[i], qfalse);
 		}
 	}
 	for (i = 0; (path = Steam_WorkshopFolder(i, &item)) != NULL; i++) {
-		FS_AddWorkshopDir(path, skipPaks, item, qtrue);
+		if (!Steam_WorkshopQueued(item)) {
+			FS_AddWorkshopDir(path, skipPaks, item, qtrue);
+		}
 	}
 }
 
@@ -3623,6 +3625,51 @@ qboolean FS_WorkshopMounted(uint64_t item) {
 		}
 	}
 	return qfalse;
+}
+
+static qboolean FS_ServerHasPak(int checksum) {
+	int i;
+
+	for (i = 0; i < fs_numServerPaks; i++) {
+		if (fs_serverPaks[i] == checksum) {
+			return qtrue;
+		}
+	}
+	for (i = 0; i < fs_numServerReferencedPaks; i++) {
+		if (fs_serverReferencedPaks[i] == checksum) {
+			return qtrue;
+		}
+	}
+	return qfalse;
+}
+
+qboolean FS_WorkshopOutdated(const char* folder) {
+	char pakPath[MAX_OSPATH];
+	char** paks;
+	pack_t* pak;
+	int numPaks, i;
+	int known = 0, unknown = 0;
+
+	if (!folder[0] || (!fs_numServerPaks && !fs_numServerReferencedPaks)) {
+		return qfalse;
+	}
+	paks = Sys_ListFiles(folder, ".pk3", NULL, &numPaks, qfalse);
+	for (i = 0; i < numPaks; i++) {
+		Com_sprintf(pakPath, sizeof(pakPath), "%s%c%s", folder, PATH_SEP, paks[i]);
+		pak = FS_LoadZipFile(pakPath, paks[i]);
+		if (!pak) {
+			unknown++;
+			continue;
+		}
+		if (FS_ServerHasPak(pak->checksum)) {
+			known++;
+		} else {
+			unknown++;
+		}
+		FS_FreePak(pak);
+	}
+	Sys_FreeFileList(paks);
+	return (qboolean)(unknown && (fs_numServerPaks || !known));
 }
 
 uint64_t FS_WorkshopFindMap(const char* root, const char* map, char* folder, int size) {
@@ -3662,6 +3709,10 @@ uint64_t FS_WorkshopFindMap(const char* root, const char* map, char* folder, int
 	}
 	Sys_FreeFileList(items);
 	return found;
+}
+
+void FS_WorkshopRemount(void) {
+	FS_Restart(fs_checksumFeed);
 }
 
 void FS_WorkshopRestart(void) {

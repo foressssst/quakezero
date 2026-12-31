@@ -421,8 +421,10 @@ void FS_Shutdown(qboolean closemfp);
 qboolean FS_ConditionalRestart(int checksumFeed, qboolean disconnect);
 void FS_Restart(int checksumFeed);
 void FS_WorkshopRestart(void);
+void FS_WorkshopRemount(void);
 qboolean FS_WorkshopMounted(uint64_t item);
 qboolean FS_MountAnnouncer(const char* folder);
+qboolean FS_WorkshopOutdated(const char* folder);
 uint64_t FS_WorkshopFindMap(const char* root, const char* map, char* folder, int size);
 void FS_WarmPrefix(const char* prefix);
 

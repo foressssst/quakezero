@@ -49,6 +49,7 @@ int Steam_FavoriteServers(unsigned int* ips, unsigned short* ports, int max);
 
 qboolean Steam_WorkshopUGC(void);
 qboolean Steam_WorkshopQueue(uint64_t item, qboolean queued);
+qboolean Steam_WorkshopQueued(uint64_t item);
 qboolean Steam_WorkshopDone(void);
 int Steam_WorkshopPending(void);
 uint64_t Steam_WorkshopCurrent(void);
