@@ -2069,6 +2069,8 @@ void UI_Browser_Paint(void) {
     }
     br.scroll = BR_ClampScroll(br.scroll);
 
+    UI_Home_FriendsScroll();
+
     BR_DrawPage();
     UI_Home_Banner();
     if (br.menuOpen) {
@@ -2288,6 +2290,10 @@ qboolean UI_Browser_HandleKey(int key) {
         return qtrue;
     }
 
+    if ((key == K_MWHEELUP || key == K_MWHEELDOWN) && UI_Home_FriendsScrollArea(key)) {
+        return qtrue;
+    }
+
     switch (key) {
         case K_MWHEELUP:
         case K_MWHEELDOWN: {
@@ -2304,6 +2310,9 @@ qboolean UI_Browser_HandleKey(int key) {
             return qtrue;
         }
         case K_MOUSE1:
+            hit = SM_HitAt(smMX, smMY);
+            UI_Home_HitFriendThumb(hit->type);
+            break;
         case K_MOUSE2:
             break;
         case K_ESCAPE:

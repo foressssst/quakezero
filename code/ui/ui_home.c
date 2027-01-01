@@ -1137,12 +1137,22 @@ static void UI_Home_DrawSide(void) {
     }
 }
 
+void UI_Home_SetFriendsScrollDrag(qboolean val) {
+    if (val) {
+        hr.friendsScrollDrag = qtrue;
+        hr.friendsScrollGrab = smMY;
+    } else {
+        hr.friendsScrollDrag = qfalse;
+        hr.friendsScrollGrab = 0;
+    }
+}
+
 void UI_Home_Open(void) {
     menuDef_t* menu = Menus_FindByName("main");
     itemDef_t* item = menu ? Menu_FindItemByName(menu, "home") : NULL;
 
-    hr.friendsScroll = 0;
-    hr.friendsScrollDrag = qfalse;
+    UI_Home_SetFriendsScrollDrag(qfalse);
+
     UI_Home_LoadMenu();
     hm2.menu = HM_MENU_MAIN;
     if (item) {
@@ -1161,6 +1171,21 @@ static float HR_ClampScroll(float scroll) {
     return scroll < 0 ? 0 : scroll;
 }
 
+void UI_Home_FriendsScroll(void) {
+    if (hr.friendsScrollDrag) {
+        if (!trap_Key_IsDown(K_MOUSE1)) {
+            hr.friendsScrollDrag = qfalse;
+        } else if (hr.friendsContent > hr.friendsView) {
+            float thumbH = HR_ThumbHeight();
+
+            hr.friendsScroll =
+                HR_ClampScroll(hr.friendsScroll + (smMY - hr.friendsScrollGrab) * (hr.friendsContent - hr.friendsView) / (hr.friendsView - thumbH));
+            hr.friendsScrollGrab = smMY;
+        }
+    }
+    hr.friendsScroll = HR_ClampScroll(hr.friendsScroll);
+}
+
 void UI_Home_Paint(void) {
     float top;
 
@@ -1175,18 +1200,7 @@ void UI_Home_Paint(void) {
     UI_Home_LoadRetail();
     top = -smTop / smScale;
 
-    if (hr.friendsScrollDrag) {
-        if (!trap_Key_IsDown(K_MOUSE1)) {
-            hr.friendsScrollDrag = qfalse;
-        } else if (hr.friendsContent > hr.friendsView) {
-            float thumbH = HR_ThumbHeight();
-
-            hr.friendsScroll =
-                HR_ClampScroll(hr.friendsScroll + (smMY - hr.friendsScrollGrab) * (hr.friendsContent - hr.friendsView) / (hr.friendsView - thumbH));
-            hr.friendsScrollGrab = smMY;
-        }
-    }
-    hr.friendsScroll = HR_ClampScroll(hr.friendsScroll);
+    UI_Home_FriendsScroll();
 
     UI_Home_RetailBackdrop();
     if (hr.ranger && !UI_Home_CustomBackground()) {
@@ -1213,6 +1227,22 @@ void UI_Home_Paint(void) {
     SM_EndFrame();
 }
 
+qboolean UI_Home_FriendsScrollArea(int key) {
+    if (smMX >= hr.friendsX && smMX < hr.friendsX + hr.friendsW && smMY >= hr.friendsY && smMY < hr.friendsY + hr.friendsView) {
+        float step = key == K_MWHEELUP ? -3 * HM_FRIEND_H : 3 * HM_FRIEND_H;
+
+        hr.friendsScroll = HR_ClampScroll(hr.friendsScroll + step);
+        return qtrue;
+    }
+    return qfalse;
+}
+
+qboolean UI_Home_HitFriendThumb(int type) {
+    if (type == HM_HIT_FRIEND_THUMB) {
+        UI_Home_SetFriendsScrollDrag(qtrue);
+    }
+}
+
 qboolean UI_Home_HandleKey(int key) {
     const smHit_t* hit;
 
@@ -1226,11 +1256,7 @@ qboolean UI_Home_HandleKey(int key) {
         hm2.menu = HM_MENU_MAIN;
         return qtrue;
     }
-    if (hm2.menu == HM_MENU_MAIN && hr.panel == 0 && (key == K_MWHEELUP || key == K_MWHEELDOWN) &&
-        smMX >= hr.friendsX && smMX < hr.friendsX + hr.friendsW && smMY >= hr.friendsY && smMY < hr.friendsY + hr.friendsView) {
-        float step = key == K_MWHEELUP ? -3 * HM_FRIEND_H : 3 * HM_FRIEND_H;
-
-        hr.friendsScroll = HR_ClampScroll(hr.friendsScroll + step);
+    if (hm2.menu == HM_MENU_MAIN && hr.panel == 0 && (key == K_MWHEELUP || key == K_MWHEELDOWN) && UI_Home_FriendsScrollArea(key)) {
         return qtrue;
     }
     if (key != K_MOUSE1) {
@@ -1274,10 +1300,7 @@ qboolean UI_Home_HandleKey(int key) {
             trap_Sys_OpenURL(item->url);
         }
     }
-    if (hit->type == HM_HIT_FRIEND_THUMB) {
-        hr.friendsScrollDrag = qtrue;
-        hr.friendsScrollGrab = smMY;
-    }
+    UI_Home_HitFriendThumb(hit->type);
     return qtrue;
 }
 
