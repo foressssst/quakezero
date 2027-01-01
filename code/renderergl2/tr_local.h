@@ -45,6 +45,7 @@ QGL_ARB_sync_PROCS;
 QGL_ARB_occlusion_query_PROCS;
 QGL_ARB_framebuffer_object_PROCS;
 QGL_ARB_vertex_array_object_PROCS;
+QGL_ARB_get_program_binary_PROCS;
 QGL_EXT_direct_state_access_PROCS;
 #undef GLE
 

@@ -193,6 +193,7 @@ QGL_ARB_occlusion_query_PROCS;
 QGL_ARB_framebuffer_object_PROCS;
 QGL_ARB_vertex_array_object_PROCS;
 QGL_EXT_direct_state_access_PROCS;
+QGL_ARB_get_program_binary_PROCS;
 #undef GLE
 
 void GLimp_Shutdown(void) {
@@ -436,6 +437,13 @@ static qboolean GLimp_GetProcAddresses(qboolean fixedFunction) {
         QGL_ARB_sync_PROCS;
     }
 
+    /* optional: program binary cache */
+    {
+        qglGetProgramBinary = (GetProgramBinaryproc *)SDL_GL_GetProcAddress("glGetProgramBinary");
+        qglProgramBinary = (ProgramBinaryproc *)SDL_GL_GetProcAddress("glProgramBinary");
+        qglProgramParameteri = (ProgramParameteriproc *)SDL_GL_GetProcAddress("glProgramParameteri");
+    }
+
 #undef GLE
 
     return success;
@@ -463,6 +471,7 @@ static void GLimp_ClearProcAddresses(void) {
     QGL_ARB_framebuffer_object_PROCS;
     QGL_ARB_vertex_array_object_PROCS;
     QGL_EXT_direct_state_access_PROCS;
+    QGL_ARB_get_program_binary_PROCS;
 
     qglActiveTextureARB = NULL;
     qglClientActiveTextureARB = NULL;

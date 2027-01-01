@@ -299,6 +299,22 @@ extern void(APIENTRYP qglUnlockArraysEXT)(void);
 #define GL_TEXTURE_CUBE_MAP_SEAMLESS 0x884F
 #endif
 
+
+
+#ifndef GL_PROGRAM_BINARY_LENGTH
+#define GL_PROGRAM_BINARY_LENGTH 0x8741
+#endif
+#ifndef GL_PROGRAM_BINARY_RETRIEVABLE_HINT
+#define GL_PROGRAM_BINARY_RETRIEVABLE_HINT 0x8257
+#endif
+#ifndef GL_NUM_PROGRAM_BINARY_FORMATS
+#define GL_NUM_PROGRAM_BINARY_FORMATS 0x87FE
+#endif
+#define QGL_ARB_get_program_binary_PROCS \
+    GLE(void, GetProgramBinary, GLuint program, GLsizei bufSize, GLsizei *length, GLenum *binaryFormat, void *binary) \
+    GLE(void, ProgramBinary, GLuint program, GLenum binaryFormat, const void *binary, GLsizei length) \
+    GLE(void, ProgramParameteri, GLuint program, GLenum pname, GLint value)
+
 #define QGL_EXT_direct_state_access_PROCS                                                                                                                                                                      \
     GLE(GLvoid, BindMultiTextureEXT, GLenum texunit, GLenum target, GLuint texture)                                                                                                                            \
     GLE(GLvoid, TextureParameterfEXT, GLuint texture, GLenum target, GLenum pname, GLfloat param)                                                                                                              \
@@ -337,6 +353,7 @@ QGL_ARB_sync_PROCS;
 QGL_ARB_occlusion_query_PROCS;
 QGL_ARB_framebuffer_object_PROCS;
 QGL_ARB_vertex_array_object_PROCS;
+QGL_ARB_get_program_binary_PROCS;
 QGL_EXT_direct_state_access_PROCS;
 #undef GLE
 
