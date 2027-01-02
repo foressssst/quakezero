@@ -833,6 +833,7 @@ static qboolean CL_FixedCommands(void) {
 
 void CL_CreateNewCommands(void) {
     usercmd_t cmd;
+    usercmd_t raw;
     int cmdNum;
     qboolean fixed;
     int credit;
@@ -860,6 +861,7 @@ void CL_CreateNewCommands(void) {
     old_com_frameTime = com_frameTime;
 
     cmd = CL_CreateCmd();
+    raw = cmd;
     now = cmd.serverTime;
     credit = cl_cmdCredit + cls.realtime - cl_cmdRealtime;
     cl_cmdRealtime = cls.realtime;
@@ -912,8 +914,8 @@ void CL_CreateNewCommands(void) {
         cl.cmds[cmdNum].serverTime = cmd.serverTime - i * CL_CMD_MSEC;
     }
     if (now > cmd.serverTime) {
-        cl_pendingCmd = cmd;
-        cl_pendingCmd.serverTime = now;
+        cl_pendingButtons = raw.buttons & BUTTON_ATTACK;
+        cl_pendingCmd = raw;
         cl_pendingValid = qtrue;
     }
 }
