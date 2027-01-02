@@ -91,10 +91,56 @@ static void S_ByteSwapRawSamples(int samples, int width, int s_channels, const b
     }
 }
 
-static qboolean S_ReadRIFFHeader(fileHandle_t file, snd_info_t* info) {
+#define WAV_FLOAT 3
+#define WAV_EXTENSIBLE 0xFFFE
+#define WAV_BLOCK 4096
+
+typedef struct {
+    int width;
+    qboolean isFloat;
+} wavSamples_t;
+
+static short S_WavSample(const byte* data, const wavSamples_t* wav) {
+    const byte* high = data + wav->width - 3;
+    const unsigned int raw = (wav->width == 4 ? data[0] : 0u) | (unsigned int)high[0] << 8 | (unsigned int)high[1] << 16 |
+                             (unsigned int)high[2] << 24;
+    double value;
+
+    if (wav->isFloat) {
+        floatint_t sample;
+
+        sample.ui = raw;
+        value = Q_isnan(sample.f) ? 0.0 : sample.f * 32768.0;
+    } else {
+        value = (int)raw / 65536.0;
+    }
+    return (short)Com_Clamp(-32768.0f, 32767.0f, (float)floor(value + 0.5));
+}
+
+static void S_ReadWavShorts(fileHandle_t file, const wavSamples_t* wav, int count, short* out) {
+    byte block[WAV_BLOCK];
+    const int most = WAV_BLOCK / wav->width;
+
+    while (count > 0) {
+        const int run = MIN(count, most);
+        int i;
+
+        memset(block, 0, run * wav->width);
+        FS_Read(block, run * wav->width, file);
+        for (i = 0; i < run; i++) {
+            out[i] = S_WavSample(block + i * wav->width, wav);
+        }
+        out += run;
+        count -= run;
+    }
+}
+
+static qboolean S_ReadRIFFHeader(fileHandle_t file, snd_info_t* info, wavSamples_t* wav) {
     char dump[16];
+    int format;
     int bits;
     int fmtlen = 0;
+    int fmtread = 16;
 
     FS_Read(dump, 12, file);
 
@@ -103,7 +149,7 @@ static qboolean S_ReadRIFFHeader(fileHandle_t file, snd_info_t* info) {
         return qfalse;
     }
 
-    FGetLittleShort(file);
+    format = (unsigned short)FGetLittleShort(file);
     info->channels = FGetLittleShort(file);
     info->rate = FGetLittleLong(file);
     FGetLittleLong(file);
@@ -120,19 +166,32 @@ static qboolean S_ReadRIFFHeader(fileHandle_t file, snd_info_t* info) {
         return qfalse;
     }
 
-    info->width = bits / 8;
+    if (format == WAV_EXTENSIBLE && fmtlen >= 26) {
+        FS_Read(dump, 8, file);
+        format = (unsigned short)FGetLittleShort(file);
+        fmtread = 26;
+    }
+
+    wav->width = (bits + 7) / 8;
+    wav->isFloat = (qboolean)(format == WAV_FLOAT);
+    if (wav->width > 4 || (wav->isFloat && wav->width != 4)) {
+        Com_Printf(S_COLOR_RED "ERROR: %i-bit samples are not supported\n", bits);
+        return qfalse;
+    }
+
+    info->width = MIN(wav->width, 2);
     info->dataofs = 0;
 
-    if (fmtlen > 16) {
-        fmtlen -= 16;
-        FS_Seek(file, fmtlen, FS_SEEK_CUR);
+    if (fmtlen > fmtread) {
+        FS_Seek(file, fmtlen - fmtread, FS_SEEK_CUR);
     }
 
     if ((info->size = S_FindRIFFChunk(file, "data")) < 0) {
         Com_Printf(S_COLOR_RED "ERROR: Couldn't find \"data\" chunk\n");
         return qfalse;
     }
-    info->samples = (info->size / info->width) / info->channels;
+    info->samples = (info->size / wav->width) / info->channels;
+    info->size = info->samples * info->channels * info->width;
 
     return qtrue;
 }
@@ -148,6 +207,7 @@ snd_codec_t wav_codec =
 
 void* S_WAV_CodecLoad(const char* filename, snd_info_t* info) {
     fileHandle_t file;
+    wavSamples_t wav;
     void* buffer;
 
     FS_FOpenFileRead(filename, &file, qtrue);
@@ -155,7 +215,7 @@ void* S_WAV_CodecLoad(const char* filename, snd_info_t* info) {
         return NULL;
     }
 
-    if (!S_ReadRIFFHeader(file, info)) {
+    if (!S_ReadRIFFHeader(file, info, &wav)) {
         FS_FCloseFile(file);
         Com_Printf(S_COLOR_RED "ERROR: Incorrect/unsupported format in \"%s\"\n",
                    filename);
@@ -170,8 +230,12 @@ void* S_WAV_CodecLoad(const char* filename, snd_info_t* info) {
         return NULL;
     }
 
-    FS_Read(buffer, info->size, file);
-    S_ByteSwapRawSamples(info->samples, info->width, info->channels, (byte*)buffer);
+    if (wav.width > 2) {
+        S_ReadWavShorts(file, &wav, info->samples * info->channels, (short*)buffer);
+    } else {
+        FS_Read(buffer, info->size, file);
+        S_ByteSwapRawSamples(info->samples, info->width, info->channels, (byte*)buffer);
+    }
 
     FS_FCloseFile(file);
     return buffer;
@@ -179,20 +243,28 @@ void* S_WAV_CodecLoad(const char* filename, snd_info_t* info) {
 
 snd_stream_t* S_WAV_CodecOpenStream(const char* filename) {
     snd_stream_t* rv;
+    wavSamples_t wav;
 
     rv = S_CodecUtilOpen(filename, &wav_codec);
     if (!rv)
         return NULL;
 
-    if (!S_ReadRIFFHeader(rv->file, &rv->info)) {
+    if (!S_ReadRIFFHeader(rv->file, &rv->info, &wav)) {
         S_CodecUtilClose(&rv);
         return NULL;
+    }
+    if (wav.width > 2) {
+        rv->ptr = Z_Malloc(sizeof(wav));
+        memcpy(rv->ptr, &wav, sizeof(wav));
     }
 
     return rv;
 }
 
 void S_WAV_CodecCloseStream(snd_stream_t* stream) {
+    if (stream->ptr) {
+        Z_Free(stream->ptr);
+    }
     S_CodecUtilClose(&stream);
 }
 
@@ -206,6 +278,10 @@ int S_WAV_CodecReadStream(snd_stream_t* stream, int bytes, void* buffer) {
         bytes = remaining;
     stream->pos += bytes;
     samples = (bytes / stream->info.width) / stream->info.channels;
+    if (stream->ptr) {
+        S_ReadWavShorts(stream->file, (const wavSamples_t*)stream->ptr, samples * stream->info.channels, (short*)buffer);
+        return bytes;
+    }
     FS_Read(buffer, bytes, stream->file);
     S_ByteSwapRawSamples(samples, stream->info.width, stream->info.channels, buffer);
     return bytes;
