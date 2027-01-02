@@ -997,6 +997,16 @@ void CG_PrefetchClient(int clientNum, const char* configstring) {
     trap_R_PrefetchSkin(va("models/players/%s/head_%s.skin", head, info.forcedHeadSkin));
 }
 
+qboolean CG_ClientReady(int clientNum) {
+    if (clientNum < 0 || clientNum >= MAX_CLIENTS) {
+        return qfalse;
+    }
+    if (cg.warmup && cgs.clientinfo[clientNum].ready) {
+        return qtrue;
+    }
+    return clientNum < 16 && (cg.snap->ps.stats[STAT_CLIENTS_READY] & (1 << clientNum)) ? qtrue : qfalse;
+}
+
 void CG_NewClientInfo(int clientNum) {
     clientInfo_t* ci;
     clientInfo_t newInfo;

@@ -2164,6 +2164,7 @@ void CG_ResetPlayerEntity(centity_t* cent);
 int CG_ClientPowerups(int clientNum);
 void CG_AddRefEntityWithPowerups(refEntity_t* ent, entityState_t* state, int team);
 void CG_NewClientInfo(int clientNum);
+qboolean CG_ClientReady(int clientNum);
 void CG_PrefetchClient(int clientNum, const char* configstring);
 sfxHandle_t CG_CustomSound(int clientNum, const char* soundName);
 void CG_RegisterEnemySounds(void);

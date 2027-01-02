@@ -3705,7 +3705,7 @@ static void CG_DrawDuelStatusPlate(rectDef_t *rect, int player) {
             plate = cgs.media.duelPlateTied[player];
             text = "TIED";
         }
-    } else if (cg.snap->ps.stats[STAT_CLIENTS_READY] & (1 << clientNum)) {
+    } else if (CG_ClientReady(clientNum)) {
         plate = cgs.media.duelPlateReady[player];
         text = "READY";
     } else {
