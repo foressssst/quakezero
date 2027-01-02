@@ -1300,7 +1300,7 @@ static const cvarHelp_t cvarHelp[] = {
                         "new size where the renderer can"},
     {"r_showSmp", "with the renderer thread on, prints R each frame the game waited for it and a dot when it did not"},
     {"r_smp", "Render on a separate thread while the game prepares the next frame. The game times the start of each frame to minimize added latency. Requires vid_restart."},
-    {"r_lateTurn", "Reflex 2 (Windows only). Quake Zero applies the latest mouse input to the view just before submitting each frame to the GPU. Works on any GPU. Shooting and movement are unchanged. Between us, it's still Reflex 1. We made a few improvements and thought the 2 looked good on it."},
+    {"r_lateTurn", "Reflex 2 (Windows only). Quake Zero applies the latest mouse input to the view just before submitting each frame to the GPU. Works on any GPU. Shooting and movement are unchanged. Shots still use the direction you were aiming at the start of the frame. Keep Low Latency on. With it off, your view can get ahead of your shots when the GPU is at full load. Between us, it's still Reflex 1. We made a few improvements and thought the 2 looked good on it."},
     {"r_dxgiPresent", "Choose how Vulkan presents frames on Windows.\n"
                       HV("0") "Use the graphics driver.\n"
                       HV("1") "Use Windows on Intel graphics and on NVIDIA GPUs when the display is connected to another GPU.\n"

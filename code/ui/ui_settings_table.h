@@ -450,9 +450,9 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_VIDEO, "Scene Intensity", "r_bloomsceneintensity", ST_RANGE, 0.0f, 10.0f, 0.1f, NULL, 0, "The higher the scene intensity, the brighter the non-bloomed world is.", 1},
     {ST_TAB_VIDEO, "Low Latency", "r_lowlatency", ST_SELECT, 0.0f, 2.0f, 0.0f, stOpts_r_lowlatency, 3, "Lowers input lag. On uses NVIDIA Reflex or AMD Anti-Lag 2 when the driver has them, otherwise the game waits for the card before reading input. Boost also asks the card for its highest clocks.", 1},
 #ifdef _WIN32
-    {ST_TAB_VIDEO, "Reflex 2", "r_lateturn", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Quake Zero updates your view with the latest mouse input just before sending each frame to the GPU. This works on any GPU and leaves shooting and movement unchanged. Between us, it's still Reflex 1. We made a few improvements and thought the 2 looked good on it.", 1},
+    {ST_TAB_VIDEO, "Reflex 2", "r_lateturn", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Quake Zero updates your view with the latest mouse input just before sending each frame to the GPU. This works on any GPU and leaves shooting and movement unchanged. Shots still use the direction you were aiming at the start of the frame. Keep Low Latency on. With it off, your view can get ahead of your shots when the GPU is at full load. Between us, it's still Reflex 1. We made a few improvements and thought the 2 looked good on it.", 1},
 #endif
-    {ST_TAB_VIDEO, "Latency Stats (Vulkan)", "r_latencystats", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Display the latency measured by the NVIDIA driver at the top of the screen.", 1},
+    {ST_TAB_VIDEO, "Latency Stats (Vulkan)", "r_latencystats", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Show input latency at the top of the screen, measured from mouse input to frame completion.", 1},
     {ST_TAB_VIDEO, "Max Queued Frames", "r_maxqueuedframes", ST_SELECT, 0.0f, 2.0f, 0.0f, stOpts_r_maxqueuedframes, 3, "Frames the graphics card may have queued. Fewer frames lower the input lag and can cost FPS.", 1},
     {ST_TAB_VIDEO, "Busy Wait", "com_busywait", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Wait for the next frame by spinning instead of sleeping. Steadier frame times, more CPU use.", 1},
 #ifndef __APPLE__

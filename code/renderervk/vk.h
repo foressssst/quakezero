@@ -526,6 +526,11 @@ typedef struct {
 		int gpuUs;
 		int latencyUs;
 		int turnUs;
+		struct {
+			double latency;
+			double gpu;
+			int frames;
+		} sum;
 		int64_t turn[ NUM_COMMAND_BUFFERS ];
 		int waitUs;
 		int acquireUs;

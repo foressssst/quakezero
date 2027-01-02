@@ -4830,6 +4830,11 @@ static void vk_timer_latency( int64_t done )
 		return;
 	}
 	vk.timer.latencyUs = done > input && done - input < 1000000 ? (int)( done - input ) : 0;
+	if ( vk.timer.latencyUs && r_latencyStats->integer ) {
+		vk.timer.sum.latency += vk.timer.latencyUs;
+		vk.timer.sum.gpu += vk.timer.gpuUs;
+		vk.timer.sum.frames++;
+	}
 	vk.timer.turnUs = turn && done > turn && done - turn < 1000000 ? (int)( done - turn ) : vk.timer.latencyUs;
 }
 
@@ -4875,7 +4880,7 @@ static void vk_timer_mark( VkPipelineStageFlagBits stage, uint32_t query )
 
 static void vk_timer_start( void )
 {
-	if ( vk.timer.pool == VK_NULL_HANDLE || ( !tr.frameStatsWanted && !vk_pacing_measured() ) ) {
+	if ( vk.timer.pool == VK_NULL_HANDLE || ( !tr.frameStatsWanted && !r_latencyStats->integer && !vk_pacing_measured() ) ) {
 		return;
 	}
 	vk_timer_calibrate();
@@ -9747,6 +9752,21 @@ static const VkLatencyTimingsFrameReportNV *vk_latency_owner( const VkLatencyTim
 	return owner ? owner : r;
 }
 
+static const char *vk_latency_measured( const char *mode )
+{
+	static char text[ 160 ];
+	const char *name = vk.antiLag ? "Anti-Lag 2" : vk.lowLatency2 && vk.swapchain != VK_NULL_HANDLE ? "Reflex" : "Low Latency";
+	const int frames = vk.timer.sum.frames;
+
+	if ( frames ) {
+		Com_sprintf( text, sizeof( text ), "PC Latency: %.1fms | GPU: %.1fms | %s: %s",
+			vk.timer.sum.latency / frames / 1000.0, vk.timer.sum.gpu / frames / 1000.0, name, mode );
+	} else {
+		Com_sprintf( text, sizeof( text ), "%s: %s (the driver gives no timings)", name, mode );
+	}
+	return text;
+}
+
 static void vk_latency_report( void )
 {
 	static VkLatencyTimingsFrameReportNV reports[ 64 ];
@@ -9759,7 +9779,7 @@ static void vk_latency_report( void )
 	const VkLatencyTimingsFrameReportNV *f;
 	double pc = 0, gpu = 0, queue = 0;
 	const char *mode;
-	char text[ 160 ];
+	char text[ 160 ], measured[ 160 ];
 	uint32_t i;
 	int n = 0, now, recent = 0, inputs = 0, gpuEnds = 0;
 
@@ -9773,14 +9793,12 @@ static void vk_latency_report( void )
 	}
 	lastReport = now;
 
-	if ( !vk.lowLatency2 || !qvkGetLatencyTimingsNV || vk.swapchain == VK_NULL_HANDLE ) {
-		ri.Cvar_Set( "r_latencyReport", vk.antiLag ? "Anti-Lag 2: On (the driver gives no timings)" : "No driver latency data" );
-		return;
-	}
-
 	mode = r_lowLatency->integer > 1 ? "Boost" : r_lowLatency->integer ? "On" : "Off";
-	if ( glConfig.smpActive && !r_lowLatency->integer ) {
-		ri.Cvar_Set( "r_latencyReport", "Reflex: Off" );
+	Q_strncpyz( measured, vk_latency_measured( mode ), sizeof( measured ) );
+	Com_Memset( &vk.timer.sum, 0, sizeof( vk.timer.sum ) );
+
+	if ( !vk.lowLatency2 || !qvkGetLatencyTimingsNV || vk.swapchain == VK_NULL_HANDLE || ( glConfig.smpActive && !r_lowLatency->integer ) ) {
+		ri.Cvar_Set( "r_latencyReport", measured );
 		return;
 	}
 
@@ -9829,12 +9847,7 @@ static void vk_latency_report( void )
 			waitFrom = latencyReportFrom;
 			waitLogged = qfalse;
 		}
-		if ( now - waitStart < 3000 && now >= waitStart ) {
-			Com_sprintf( text, sizeof( text ), "Reflex: %s (waiting for driver timings)", mode );
-			ri.Cvar_Set( "r_latencyReport", text );
-			return;
-		}
-		if ( !waitLogged ) {
+		if ( !waitLogged && ( now - waitStart >= 3000 || now < waitStart ) ) {
 			waitLogged = qtrue;
 			ri.Printf( PRINT_ALL, "Reflex timings (v%u): %u reports, %i recent, %i with input, %i with GPU end, frame %llu\n",
 				lowLatency2Spec, info.timingCount, recent, inputs, gpuEnds, (unsigned long long)vk.latencyFrame );
@@ -9849,8 +9862,7 @@ static void vk_latency_report( void )
 					(unsigned long long)newest->gpuRenderStartTimeUs, (unsigned long long)newest->gpuRenderEndTimeUs );
 			}
 		}
-		Com_sprintf( text, sizeof( text ), "Reflex: %s (the driver gives no timings)", mode );
-		ri.Cvar_Set( "r_latencyReport", text );
+		ri.Cvar_Set( "r_latencyReport", measured );
 		return;
 	}
 	waitStart = 0;

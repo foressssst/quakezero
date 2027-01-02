@@ -1608,7 +1608,7 @@ static void R_Register( void )
 		" 1: on: NVIDIA Reflex or AMD Anti-Lag 2 when the driver has them, otherwise the game waits for the card before reading input\n" \
 		" 2: on, asking the card for its highest clocks, and the game always waits for the card before reading input\n" );
 	r_latencyStats = ri.Cvar_Get( "r_latencyStats", "0", CVAR_ARCHIVE_ND | CVAR_USERSAVE );
-	ri.Cvar_SetDescription( r_latencyStats, "Show the latency the driver measures (NVIDIA Reflex) at the top of the screen." );
+	ri.Cvar_SetDescription( r_latencyStats, "Show input latency at the top of the screen, measured from mouse input to frame completion." );
 	ri.Cvar_Get( "r_latencyReport", "", CVAR_ROM );
 
 	r_device = ri.Cvar_Get( "r_device", "-1", CVAR_ARCHIVE_ND | CVAR_LATCH );
