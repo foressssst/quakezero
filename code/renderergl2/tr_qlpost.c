@@ -66,6 +66,12 @@ void R_QLPostRegister(void) {
     web_browserActive = ri.Cvar_Get("web_browserActive", "0", CVAR_ROM);
 }
 
+static qboolean qlGammaPass;
+
+qboolean R_GammaPass(void) {
+    return qlGammaPass;
+}
+
 static int R_BloomPasses(void) {
     return r_bloomPasses->value > 1.0f ? 2 : 1;
 }
@@ -75,7 +81,9 @@ void R_QLPostInit(void) {
     ri.Cvar_Set("r_colorCorrectActive", "0");
     ri.Cvar_Set("r_bloomActive", "0");
 
-    if (!r_enablePostProcess->integer || !glRefConfig.framebufferObject || !glRefConfig.framebufferBlit) {
+    qlGammaPass = (qboolean)(glRefConfig.framebufferObject && glRefConfig.framebufferBlit);
+
+    if (!r_enablePostProcess->integer || !qlGammaPass) {
         return;
     }
 
@@ -115,11 +123,12 @@ void R_QLPostCreateImages(int width, int height, int format) {
 void R_QLPostCreateFBOs(void) {
     int i;
 
-    if (!r_postProcessActive->integer) {
+    if (!qlGammaPass) {
         return;
     }
 
     if (!tr.renderFbo || !tr.screenScratchFbo) {
+        qlGammaPass = qfalse;
         if (r_colorCorrectActive->integer) {
             ri.Printf(PRINT_ALL, "Color Correct Failure - unable to create backbuffer texture. Color Correct effect disabled\n");
             ri.Cvar_Set("r_colorCorrectActive", "0");
@@ -250,7 +259,7 @@ qboolean RB_ColorCorrect(FBO_t* dst) {
     vec4_t color;
     float rows[3][3];
 
-    if (!r_colorCorrectActive->integer || !tr.renderFbo) {
+    if (!qlGammaPass || !tr.renderFbo) {
         return qfalse;
     }
 
@@ -261,7 +270,7 @@ qboolean RB_ColorCorrect(FBO_t* dst) {
     }
 
     color[0] = r_gamma->value > 0.0f && !web_browserActive->integer ? 1.0f / r_gamma->value : 1.0f;
-    color[1] = MAX(2.0f * r_overBrightBits->integer, 1.0f);
+    color[1] = r_colorCorrectActive->integer ? MAX(2.0f * r_overBrightBits->integer, 1.0f) : (float)(1 << tr.overbrightBits);
     color[2] = web_browserActive->integer ? 1.0f : r_contrast->value;
     color[3] = 1.0f;
 
@@ -294,5 +303,5 @@ FBO_t* RB_BindCaptureFbo(qboolean* bound) {
 }
 
 qboolean R_CaptureGammaCorrect(void) {
-    return !r_colorCorrectActive->integer && tr.overbrightBits > 0 && glConfig.deviceSupportsGamma;
+    return !qlGammaPass && tr.overbrightBits > 0 && glConfig.deviceSupportsGamma;
 }

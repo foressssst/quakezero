@@ -972,7 +972,7 @@ void R_LightScaleTexture(byte* in, int inwidth, int inheight, qboolean only_gamm
     }
 
     if (only_gamma) {
-        if (!glConfig.deviceSupportsGamma) {
+        if (!glConfig.deviceSupportsGamma && !R_GammaPass()) {
             int i, c;
             byte* p;
 
@@ -993,7 +993,7 @@ void R_LightScaleTexture(byte* in, int inwidth, int inheight, qboolean only_gamm
 
         c = inwidth * inheight;
 
-        if (glConfig.deviceSupportsGamma) {
+        if (glConfig.deviceSupportsGamma || R_GammaPass()) {
             for (i = 0; i < c; i++, p += 4) {
                 p[0] = s_intensitytable[p[0]];
                 p[1] = s_intensitytable[p[1]];
@@ -2632,7 +2632,7 @@ void R_CreateBuiltinImages(void) {
 
         tr.renderImage = R_CreateImage("_render", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, hdrFormat);
 
-        if (r_shadowBlur->integer || r_hdr->integer || r_postProcessActive->integer)
+        if (r_shadowBlur->integer || r_hdr->integer || R_GammaPass())
             tr.screenScratchImage = R_CreateImage("screenScratch", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, rgbFormat);
 
         R_QLPostCreateImages(width, height, r_hdr->integer ? GL_RGBA8 : hdrFormat);
@@ -2698,7 +2698,7 @@ void R_SetColorMappings(void) {
 
     tr.overbrightBits = r_overBrightBits->integer;
 
-    if (!r_colorCorrectActive->integer && (!glConfig.deviceSupportsGamma || !glConfig.isFullscreen)) {
+    if (!R_GammaPass() && (!glConfig.deviceSupportsGamma || !glConfig.isFullscreen)) {
         tr.overbrightBits = 0;
     }
 
@@ -2757,7 +2757,7 @@ void R_SetColorMappings(void) {
         s_intensitytable[i] = j;
     }
 
-    if (!r_colorCorrectActive->integer && glConfig.deviceSupportsGamma) {
+    if (!R_GammaPass() && glConfig.deviceSupportsGamma) {
         GLimp_SetGamma(s_gammatable, s_gammatable, s_gammatable);
     }
 }

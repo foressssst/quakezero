@@ -1920,7 +1920,6 @@ static const char* const cvarNames[] = {
     "r_genNormalMaps",
     "r_glossType",
     "r_ignore",
-    "r_ignoreDstAlpha",
     "r_ignoreGLErrors",
     "r_imageUpsample",
     "r_imageUpsampleMaxSize",

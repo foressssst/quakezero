@@ -236,7 +236,7 @@ void FBO_Init(void) {
         FBO_AttachImage(tr.msaaResolveFbo, tr.renderImage, GL_COLOR_ATTACHMENT0, 0);
         FBO_AttachImage(tr.msaaResolveFbo, tr.renderDepthImage, GL_DEPTH_ATTACHMENT, 0);
         R_CheckFBO(tr.msaaResolveFbo);
-    } else if (r_hdr->integer || r_postProcessActive->integer) {
+    } else if (r_hdr->integer || R_GammaPass()) {
         tr.renderFbo = FBO_Create("_render", tr.renderDepthImage->width, tr.renderDepthImage->height);
         FBO_AttachImage(tr.renderFbo, tr.renderImage, GL_COLOR_ATTACHMENT0, 0);
         FBO_AttachImage(tr.renderFbo, tr.renderDepthImage, GL_DEPTH_ATTACHMENT, 0);

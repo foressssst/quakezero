@@ -1213,7 +1213,7 @@ void GLSL_InitGPUShaders(void) {
 
     numEtcShaders++;
 
-    if (r_colorCorrectActive->integer) {
+    if (R_GammaPass()) {
         attribs = ATTR_POSITION | ATTR_TEXCOORD;
 
         for (i = 0; i < 4; i++) {

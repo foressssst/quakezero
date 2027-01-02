@@ -1651,7 +1651,6 @@ extern cvar_t* r_shadowMapSize;
 extern cvar_t* r_shadowCascadeZNear;
 extern cvar_t* r_shadowCascadeZFar;
 extern cvar_t* r_shadowCascadeZBias;
-extern cvar_t* r_ignoreDstAlpha;
 
 extern cvar_t* r_greyscale;
 
@@ -2167,6 +2166,7 @@ extern cvar_t* r_postProcessActive;
 
 void R_QLPostRegister(void);
 void R_QLPostInit(void);
+qboolean R_GammaPass(void);
 void R_QLPostCreateImages(int width, int height, int format);
 void R_QLPostCreateFBOs(void);
 void RE_BeginBloomScene(void);
