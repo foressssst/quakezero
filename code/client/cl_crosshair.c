@@ -321,15 +321,22 @@ static qboolean XC_ApplyProfile(const char* text) {
     return qtrue;
 }
 
+static void CL_CrosshairApplied(const char* name) {
+    char shown[64];
+
+    if (Key_GetCatcher() & KEYCATCH_CONSOLE) {
+        CL_CrosshairShown(shown, sizeof(shown));
+        Com_Printf("Crosshair applied: %s\n", name ? name : shown);
+    }
+    xhLastCheck = cls.realtime - 1000;
+}
+
 static qboolean CL_CrosshairApplyText(const char* text, const char* name) {
     int idx[XH_NUM_FIELDS];
-    char shown[64];
     int i;
 
     if (text && (XC_ApplyCode(text) || XC_ApplyProfile(text))) {
-        CL_CrosshairShown(shown, sizeof(shown));
-        Com_Printf("Crosshair applied: %s\n", name ? name : shown);
-        xhLastCheck = cls.realtime - 1000;
+        CL_CrosshairApplied(name);
         return qtrue;
     }
     if (!text || !XH_Decode(text, idx)) {
@@ -346,9 +353,7 @@ static qboolean CL_CrosshairApplyText(const char* text, const char* name) {
             Cvar_Set(xhFields[i].name, va("%i", v));
         }
     }
-    CL_CrosshairShown(shown, sizeof(shown));
-    Com_Printf("Crosshair applied: %s\n", name ? name : shown);
-    xhLastCheck = cls.realtime - 1000;
+    CL_CrosshairApplied(name);
     return qtrue;
 }
 
