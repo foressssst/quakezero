@@ -177,7 +177,7 @@ static void CG_DrawClientScore(int y, score_t* score, float* color, float fade, 
 
     CG_DrawBigString(SB_SCORELINE_X + (SB_RATING_WIDTH / 2), y, string, fade);
 
-    if (cg.snap->ps.stats[STAT_CLIENTS_READY] & (1 << score->client)) {
+    if (CG_ClientReady(score->client)) {
         CG_DrawBigStringColor(iconx, y, "READY", color);
     }
 }
