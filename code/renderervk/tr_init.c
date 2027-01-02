@@ -1466,10 +1466,9 @@ static void R_Register( void )
 	ri.Cvar_SetDescription( r_greyscale, "Desaturate rendered frame, requires \\r_fbo 1." );
 	RI_Cvar_SetGroup( r_greyscale, CVG_RENDERER );
 
-	r_dither = ri.Cvar_Get( "r_dither", "0", CVAR_ARCHIVE_ND | CVAR_USERSAVE );
+	r_dither = ri.Cvar_Get( "r_dither", "0", CVAR_ARCHIVE_ND | CVAR_USERSAVE | CVAR_LATCH );
 	RI_Cvar_CheckRange( r_dither, "0", "1", CV_INTEGER );
-	ri.Cvar_SetDescription(r_dither, "Set dithering mode:\n 0 - disabled\n 1 - ordered\nRequires " S_COLOR_CYAN "\\r_fbo 1." );
-	RI_Cvar_SetGroup( r_dither, CVG_RENDERER );
+	ri.Cvar_SetDescription(r_dither, "Reduce color banding in gradients with ordered dithering and 16-bit precision.\n 0 - Off\n 1 - Ordered dithering\nRequires " S_COLOR_CYAN "\\r_fbo 1" S_COLOR_WHITE ". Run " S_COLOR_CYAN "\\vid_restart" S_COLOR_WHITE " to apply the change." );
 
 	r_presentBits = ri.Cvar_Get( "r_presentBits", "24", CVAR_ARCHIVE_ND | CVAR_USERSAVE | CVAR_LATCH );
 	RI_Cvar_CheckRange( r_presentBits, "16", "30", CV_INTEGER );
