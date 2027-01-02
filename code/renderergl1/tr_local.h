@@ -27,7 +27,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define MAX_REAL_DLIGHTS	(MAX_DLIGHTS*2)
 #define MAX_LITSURFS		(MAX_DRAWSURFS)
 
-#define MAX_TEXTURE_SIZE	2048
+#define MAX_TEXTURE_SIZE	4096
+#define MAX_LIGHTMAP_SIZE	2048
 
 #define SMP_FRAMES			2
 

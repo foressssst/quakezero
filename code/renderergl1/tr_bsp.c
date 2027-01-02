@@ -328,7 +328,7 @@ static void R_LoadMergedLightmaps( const lump_t *l, byte *image )
 
 	tr.numLightmaps = l->filelen / (LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3);
 
-	tr.numLightmaps = SetLightmapParams( tr.numLightmaps, glConfig.maxTextureSize );
+	tr.numLightmaps = SetLightmapParams( tr.numLightmaps, MIN( glConfig.maxTextureSize, MAX_LIGHTMAP_SIZE ) );
 
 	tr.lightmaps = ri.Hunk_Alloc( tr.numLightmaps * sizeof(image_t *), h_low );
 

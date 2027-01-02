@@ -1534,7 +1534,7 @@ static void vk_create_render_passes( void )
 	SET_OBJECT_NAME( vk.render_pass.screenmap, "render pass - screenmap", VK_DEBUG_REPORT_OBJECT_TYPE_RENDER_PASS_EXT );
 }
 
-static VkDeviceMemory vk_allocate_image_chunk( uint32_t memoryTypeBits )
+static VkDeviceMemory vk_allocate_image_chunk( uint32_t memoryTypeBits, VkDeviceSize size )
 {
 	VkPhysicalDeviceMemoryProperties props;
 	VkMemoryAllocateInfo info;
@@ -1544,7 +1544,7 @@ static VkDeviceMemory vk_allocate_image_chunk( uint32_t memoryTypeBits )
 
 	info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
 	info.pNext = NULL;
-	info.allocationSize = vk.image_chunk_size;
+	info.allocationSize = size;
 	info.memoryTypeIndex = find_memory_type( memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT );
 	result = qvkAllocateMemory( vk.device, &info, NULL, &memory );
 
@@ -1570,11 +1570,6 @@ static void allocate_and_bind_image_memory(VkImage image) {
 
 	qvkGetImageMemoryRequirements(vk.device, image, &memory_requirements);
 
-	if ( memory_requirements.size > vk.image_chunk_size ) {
-		ri.Error( ERR_FATAL, "Vulkan: could not allocate memory, image is too large (%ikbytes).",
-			(int)(memory_requirements.size/1024) );
-	}
-
 	chunk = NULL;
 
 	alignment = memory_requirements.alignment;
@@ -1595,7 +1590,7 @@ static void allocate_and_bind_image_memory(VkImage image) {
 			ri.Error(ERR_FATAL, "Vulkan: image chunk limit has been reached" );
 		}
 
-		memory = vk_allocate_image_chunk( memory_requirements.memoryTypeBits );
+		memory = vk_allocate_image_chunk( memory_requirements.memoryTypeBits, MAX( memory_requirements.size, vk.image_chunk_size ) );
 
 		chunk = &vk_world.image_chunks[vk_world.num_image_chunks];
 		chunk->memory = memory;
@@ -5150,7 +5145,6 @@ void vk_initialize( void )
 	uint32_t major;
 	uint32_t minor;
 	uint32_t patch;
-	uint32_t maxSize;
 	uint32_t i;
 
 	init_vulkan_library();
@@ -5248,11 +5242,7 @@ void vk_initialize( void )
 		}
 	}
 
-	maxSize = sqrtf( IMAGE_CHUNK_SIZE / 4 );
-	glConfig.maxTextureSize = MIN( props.limits.maxImageDimension2D, log2pad( maxSize, 0 ) );
-
-	if ( glConfig.maxTextureSize > MAX_TEXTURE_SIZE )
-		glConfig.maxTextureSize = MAX_TEXTURE_SIZE;
+	glConfig.maxTextureSize = MIN( props.limits.maxImageDimension2D, MAX_TEXTURE_SIZE );
 
 	vk.image_chunk_size = IMAGE_CHUNK_SIZE;
 

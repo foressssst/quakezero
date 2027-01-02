@@ -550,7 +550,24 @@ typedef struct {
 	int mip_levels;
 	int base_level_width;
 	int base_level_height;
+	int width;
+	int height;
 } Image_Upload_Data;
+
+static void *alloc_upload_memory( int width, int height, int bytes ) {
+	if ( width * height <= 2048 * 2048 ) {
+		return ri.Hunk_AllocateTempMemory( width * height * bytes );
+	}
+	return ri.Malloc( width * height * bytes );
+}
+
+static void free_upload_memory( void *memory, int width, int height ) {
+	if ( width * height <= 2048 * 2048 ) {
+		ri.Hunk_FreeTempMemory( memory );
+	} else {
+		ri.Free( memory );
+	}
+}
 
 static void generate_image_upload_data( image_t *image, byte *data, Image_Upload_Data *upload_data ) {
 
@@ -561,6 +578,7 @@ static void generate_image_upload_data( image_t *image, byte *data, Image_Upload
 	int width = image->width;
 	int height = image->height;
 	unsigned* scaled_buffer;
+	int base_width, base_height;
 	int mip_level_size;
 	int miplevel;
 
@@ -587,13 +605,15 @@ static void generate_image_upload_data( image_t *image, byte *data, Image_Upload
 		scaled_height >>= 1;
 	}
 
-	upload_data->buffer = (byte*) ri.Hunk_AllocateTempMemory( 2 * 4 * scaled_width * scaled_height );
+	upload_data->width = scaled_width;
+	upload_data->height = scaled_height;
+	upload_data->buffer = (byte*) alloc_upload_memory( scaled_width, scaled_height, 2 * 4 );
 	if ( data == NULL ) {
 		Com_Memset( upload_data->buffer, 0, 2 * 4 * scaled_width * scaled_height );
 	}
 
 	if ( ( scaled_width != width || scaled_height != height ) && data ) {
-		resampled_buffer = (byte*) ri.Hunk_AllocateTempMemory( scaled_width * scaled_height * 4 );
+		resampled_buffer = (byte*) alloc_upload_memory( scaled_width, scaled_height, 4 );
 		ResampleTexture ((unsigned*)data, width, height, (unsigned*)resampled_buffer, scaled_width, scaled_height);
 		data = resampled_buffer;
 	}
@@ -637,7 +657,7 @@ static void generate_image_upload_data( image_t *image, byte *data, Image_Upload
 		}
 
 		if ( resampled_buffer != NULL ) {
-			ri.Hunk_FreeTempMemory( resampled_buffer );
+			free_upload_memory( resampled_buffer, upload_data->width, upload_data->height );
 		}
 
 		return;
@@ -653,7 +673,9 @@ static void generate_image_upload_data( image_t *image, byte *data, Image_Upload
 		if (height < 1) height = 1; 
 	}
 
-	scaled_buffer = (unsigned int*) ri.Hunk_AllocateTempMemory( sizeof( unsigned ) * scaled_width * scaled_height );
+	base_width = scaled_width;
+	base_height = scaled_height;
+	scaled_buffer = (unsigned int*) alloc_upload_memory( base_width, base_height, sizeof( unsigned ) );
 	Com_Memcpy(scaled_buffer, data, scaled_width * scaled_height * 4);
 
 	if ( !(image->flags & IMGFLAG_NOLIGHTSCALE ) ) {
@@ -693,10 +715,10 @@ static void generate_image_upload_data( image_t *image, byte *data, Image_Upload
 
 	upload_data->mip_levels = miplevel + 1;
 
-	ri.Hunk_FreeTempMemory( scaled_buffer );
+	free_upload_memory( scaled_buffer, base_width, base_height );
 
 	if ( resampled_buffer != NULL )
-		ri.Hunk_FreeTempMemory( resampled_buffer );
+		free_upload_memory( resampled_buffer, upload_data->width, upload_data->height );
 }
 
 static void upload_vk_image( image_t *image, byte *pic ) {
@@ -722,7 +744,7 @@ static void upload_vk_image( image_t *image, byte *pic ) {
 	vk_create_image( image, w, h, upload_data.mip_levels );
 	vk_upload_image_data( image, 0, 0, w, h, upload_data.mip_levels, upload_data.buffer, upload_data.buffer_size, qfalse );
 
-	ri.Hunk_FreeTempMemory( upload_data.buffer );
+	free_upload_memory( upload_data.buffer, upload_data.width, upload_data.height );
 }
 
 #else
