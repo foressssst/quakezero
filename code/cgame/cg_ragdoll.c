@@ -218,6 +218,7 @@ typedef struct cg_ragdoll_s {
     rd_bone_shape_t shape[RD_NUM_BONES];
     vec3_t modelOrigin;
     vec3_t modelAxisUnit[3];
+    float yaw;
     b3BodyId bodies[RD_NUM_BONES];
     b3JointId joints[RD_NUM_BONES];
     qboolean hasAnchor;
@@ -329,6 +330,7 @@ typedef struct rd_event_s {
     int deathTimeMs;
     int hasDeathPose;
     int spawnDormant;
+    float yaw;
     rd_death_pose_t deathPose;
     char modelName[MAX_QPATH];
     char headModelName[MAX_QPATH];
@@ -501,6 +503,7 @@ typedef struct {
     int lifeId;
     int deathTimeMs;
     int deathAnim;
+    qboolean keepAnim;
     int revealTimeCgMs;
     int poseValid;
     int hasObit;
@@ -516,6 +519,7 @@ typedef struct {
     char modelName[MAX_QPATH];
     char headModelName[MAX_QPATH];
     int deathAnim;
+    int lastFrame;
     rd_death_pose_t pose;
 } cg_death_pose_cache_t;
 
@@ -577,6 +581,7 @@ typedef struct {
     int anchorSentEntity;
     int anchorSentLife;
     vec3_t anchorSentOrigin;
+    float anchorSentYaw;
     int anchorLastSentTimeMs;
     int anchorEntityNum;
     int anchorLife;
@@ -599,6 +604,8 @@ static entityState_t cg_anchorState[MAX_CLIENTS];
 static int cg_anchorStateTimeMs[MAX_CLIENTS];
 static cg_pending_death_t cg_pendingDeaths[MAX_CLIENTS];
 #define CG_DEATH_POSE_CACHE_SIZE 129
+#define CG_RAGDOLL_DEATH_ANIM_TIME 1200
+#define CG_RAGDOLL_DEATH_ANIM_MAX 5000
 static cg_death_pose_cache_t cg_deathPoseCache[CG_DEATH_POSE_CACHE_SIZE];
 static int cg_deathPoseCacheNext = 0;
 #define CG_RAGDOLL_MODEL_CACHE_SIZE 32
@@ -1966,6 +1973,7 @@ static qboolean CG_RagdollSpawnFromEvent(const rd_event_t* ev, int eventTimeMs) 
     for (i = 0; i < 3; i++) {
         VectorCopy(ev->spawnAxis[i], r->modelAxisUnit[i]);
     }
+    r->yaw = ev->yaw;
     r->hasAnchor = qtrue;
     r->anchorObserved = qtrue;
     r->anchorOrigin[0] = ev->spawnOrigin[0];
@@ -2312,6 +2320,7 @@ static void CG_RagdollFreeModelFile(void* buffer) {
 
 static qboolean CG_RagdollGetDeathPose(const char* modelName, const char* headModelName,
                                        int deathAnim, rd_death_pose_t* out) {
+    const int lastFrame = cg_ragdollDeathAnim.integer;
     int i;
     cg_death_pose_cache_t* cache = NULL;
     if (!modelName || !modelName[0] || !out || deathAnim < 0 || deathAnim > 2) {
@@ -2320,7 +2329,7 @@ static qboolean CG_RagdollGetDeathPose(const char* modelName, const char* headMo
     for (i = 0; i < CG_DEATH_POSE_CACHE_SIZE; i++) {
         cg_death_pose_cache_t* c = &cg_deathPoseCache[i];
         if (!c->valid) continue;
-        if (c->deathAnim == deathAnim &&
+        if (c->deathAnim == deathAnim && c->lastFrame == lastFrame &&
             !Q_stricmp(c->modelName, modelName) &&
             !Q_stricmp(c->headModelName, headModelName ? headModelName : "")) {
             *out = c->pose;
@@ -2337,7 +2346,8 @@ static qboolean CG_RagdollGetDeathPose(const char* modelName, const char* headMo
         Q_strncpyz(cache->headModelName, headModelName ? headModelName : "",
                    sizeof(cache->headModelName));
         cache->deathAnim = i;
-        if (!RD_BuildDeathPose(modelName, headModelName, i,
+        cache->lastFrame = lastFrame;
+        if (!RD_BuildDeathPose(modelName, headModelName, i, lastFrame,
                                CG_RagdollReadModelFile, CG_RagdollFreeModelFile, &cache->pose) ||
             !RD_DeathPoseSane(&cache->pose)) {
             cache->pose.valid = 0;
@@ -2454,6 +2464,15 @@ static void CG_RagdollPreparePendingModel(void) {
     memmove(cg_pendingModels, cg_pendingModels + 1, sizeof(cg_pendingModels[0]) * (size_t)cg_pendingModelCount);
 }
 
+static int CG_RagdollDeathAnimTime(int clientNum, int deathAnim) {
+    const clientInfo_t* ci = &cgs.clientinfo[clientNum];
+    const animation_t* anim = &ci->animations[BOTH_DEATH1 + deathAnim * 2];
+
+    if (!cg_ragdollDeathAnim.integer || cg_noPlayerAnims.integer) return 0;
+    if (!ci->infoValid || anim->numFrames <= 0 || anim->frameLerp <= 0) return CG_RAGDOLL_DEATH_ANIM_TIME;
+    return MIN(anim->initialLerp + (anim->numFrames - 1) * anim->frameLerp, CG_RAGDOLL_DEATH_ANIM_MAX);
+}
+
 static int CG_RagdollDeathAnimFromState(const entityState_t* es) {
     int anim;
     if (!es) return 0;
@@ -2497,6 +2516,7 @@ static qboolean CG_RagdollFillSpawnPayload(rd_event_t* ev, centity_t* cent, int 
     angles[PITCH] = 0.0f;
     angles[YAW] = apos[YAW];
     angles[ROLL] = 0.0f;
+    ev->yaw = apos[YAW];
     RD_AnglesToAxis(angles, ev->spawnAxis);
     ev->modelScale = cg_scalePlayerModelsToBB.integer && ci->modelScale > 0.0f ? ci->modelScale : 1.0f;
     for (i = 0; i < 3; i++) {
@@ -3744,6 +3764,12 @@ static qboolean CG_RagdollSnapshotHasDeathEvent(const entityState_t* es) {
             event == EV_DROWN || event == EV_GIB_PLAYER) ? qtrue : qfalse;
 }
 
+static float CG_RagdollDrawnYaw(int entityNum) {
+    const playerEntity_t* pe = &cg_entities[entityNum].pe;
+
+    return LerpAngle(pe->legs.yawAngle, pe->torso.yawAngle, 0.5f);
+}
+
 void CG_RagdollOnSnapshot(snapshot_t* snap) {
     int i;
     int ti;
@@ -3921,6 +3947,7 @@ void CG_RagdollOnSnapshot(snapshot_t* snap) {
         const entityState_t* chosen = NULL;
         int chosenNum = -1;
         vec3_t origin, anchor, d;
+        float yaw;
         float score, best = 1e30f;
         qboolean hadAnchor;
         if (!t->active) continue;
@@ -4034,8 +4061,10 @@ void CG_RagdollOnSnapshot(snapshot_t* snap) {
         anchor[0] = origin[0];
         anchor[1] = origin[1];
         anchor[2] = origin[2] + CG_RAGDOLL_CORPSE_CENTER_Z;
+        yaw = CG_RagdollDrawnYaw(chosenNum);
         VectorSubtract(anchor, t->anchorSentOrigin, d);
         if (!t->anchorSentValid ||
+            (cg_ragdollDeathAnim.integer && fabs(AngleDelta(yaw, t->anchorSentYaw)) > 0.5f) ||
             t->anchorSentLife != life ||
             t->anchorSentEntity != chosenNum ||
             DotProduct(d, d) > 0.01f ||
@@ -4048,12 +4077,14 @@ void CG_RagdollOnSnapshot(snapshot_t* snap) {
             ev.clientNum = client;
             ev.entityNum = chosenNum;
             ev.lifeId = life;
+            ev.yaw = yaw;
             VectorCopy(anchor, ev.pos);
             t->anchorSentValid = qtrue;
             t->anchorSeen = qtrue;
             t->anchorLastSentTimeMs = snap->serverTime;
             t->anchorSentLife = life;
             t->anchorSentEntity = chosenNum;
+            t->anchorSentYaw = yaw;
             VectorCopy(anchor, t->anchorSentOrigin);
             CG_RagdollQueueEvent(&ev);
         }
@@ -4127,6 +4158,21 @@ static void CG_RagdollAttachEvent(const rd_event_t* ev) {
     }
 }
 
+static void CG_RagdollTurnDormant(cg_ragdoll_t* r, float yaw) {
+    const b3Quat turn = b3MakeQuatFromAxisAngle((b3Vec3){0.0f, 0.0f, 1.0f}, DEG2RAD(yaw - r->yaw));
+    const b3Vec3 origin = {r->modelOrigin[0] * CG_RAGDOLL_PHYS_SCALE, r->modelOrigin[1] * CG_RAGDOLL_PHYS_SCALE,
+                           r->modelOrigin[2] * CG_RAGDOLL_PHYS_SCALE};
+    int b;
+
+    for (b = 0; b < RD_NUM_BONES; b++) {
+        if (!B3_IS_NULL(r->bodies[b])) {
+            const b3WorldTransform t = b3Body_GetTransform(r->bodies[b]);
+            b3Body_SetTransform(r->bodies[b], b3Add(origin, b3RotateVector(turn, b3Sub(t.p, origin))), b3MulQuat(turn, t.q));
+        }
+    }
+    r->yaw = yaw;
+}
+
 static void CG_RagdollApplyAnchorEvent(const rd_event_t* ev, int64_t stateTick) {
     int client = ev->clientNum;
     int i;
@@ -4176,6 +4222,9 @@ static void CG_RagdollApplyAnchorEvent(const rd_event_t* ev, int64_t stateTick) 
             r->modelOrigin[0] += dx;
             r->modelOrigin[1] += dy;
             r->modelOrigin[2] += dz;
+        }
+        if (r->dormant && ev->yaw != r->yaw) {
+            CG_RagdollTurnDormant(r, ev->yaw);
         }
         {
             int dtMs = ev->eventTimeMs - r->anchorEventTimeMs;
@@ -4305,7 +4354,8 @@ void CG_RagdollOnDeath(centity_t* cent) {
         pd->lifeId = ev.lifeId;
         pd->deathTimeMs = cg_ragdollEventTime;
         pd->deathAnim = deathAnim;
-        pd->revealTimeCgMs = cg.time;
+        pd->keepAnim = (qboolean)cg_ragdollDeathAnim.integer;
+        pd->revealTimeCgMs = cg.time + CG_RagdollDeathAnimTime(ev.clientNum, deathAnim);
         pd->spawnEv = ev;
         pd->spawnEv.type = RD_EV_SPAWN;
         pd->spawnEv.prio = 1;
@@ -5615,7 +5665,7 @@ static void CG_RagdollProcessPendingDeaths(void) {
         ev.lifeId = pd->lifeId;
         ev.deathTimeMs = pd->deathTimeMs;
         ev.hasDeathPose = pd->poseValid;
-        ev.spawnDormant = 0;
+        ev.spawnDormant = pd->keepAnim;
         if (pd->poseValid) {
             ev.deathPose = pd->pose;
         }
@@ -5626,8 +5676,9 @@ static void CG_RagdollProcessPendingDeaths(void) {
             RD_EvaluateTrajectory(&es->apos, evalTime, apos);
             RD_EvaluateTrajectoryVelocity(&es->pos, evalTime, vel);
             VectorCopy(origin, ev.spawnOrigin);
+            ev.yaw = pd->keepAnim ? CG_RagdollDrawnYaw(es->number) : apos[YAW];
             angles[PITCH] = 0.0f;
-            angles[YAW] = apos[YAW];
+            angles[YAW] = ev.yaw;
             angles[ROLL] = 0.0f;
             RD_AnglesToAxis(angles, ev.spawnAxis);
             for (i = 0; i < 3; i++) {
@@ -5668,16 +5719,20 @@ static void CG_RagdollProcessPendingDeaths(void) {
 }
 
 static void CG_RagdollPrepare(void) {
+    static int preparedAnim;
     int i;
 
-    if (cg_mapPrepareTried) {
+    if (cg_mapPrepareTried && (!cg_mapUsable || preparedAnim == cg_ragdollDeathAnim.integer)) {
         return;
     }
-    cg_mapPrepareTried = qtrue;
-    cg_mapUsable = CG_RagdollPrepareMapData();
-    if (!cg_mapUsable) {
-        CG_Printf(S_COLOR_YELLOW "ragdoll: no collision data in %s\n", cgs.mapname);
-        return;
+    preparedAnim = cg_ragdollDeathAnim.integer;
+    if (!cg_mapPrepareTried) {
+        cg_mapPrepareTried = qtrue;
+        cg_mapUsable = CG_RagdollPrepareMapData();
+        if (!cg_mapUsable) {
+            CG_Printf(S_COLOR_YELLOW "ragdoll: no collision data in %s\n", cgs.mapname);
+            return;
+        }
     }
     for (i = 0; i < MAX_CLIENTS; i++) {
         if (cgs.clientinfo[i].infoValid) {

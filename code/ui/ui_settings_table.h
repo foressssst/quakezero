@@ -193,6 +193,7 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_GAME, "Player Taunts", "cg_allowtaunt", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Toggle whether you hear and see players' taunt gestures.", 0},
     {ST_TAB_GAME, "Darken Dead Bodies", "cg_deadbodydarken", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Desaturate and darken the corpse of a dead player using a brightskin.", 0},
     {ST_TAB_GAME, "Falling Bodies", "cg_ragdoll", ST_SELECT, 0.0f, 3.0f, 0.0f, stOpts_cg_ragdoll, 4, "Use physics to control how bodies fall when players die. Choose Original to use the standard death animation.", 0},
+    {ST_TAB_GAME, "Keep Death Animation", "cg_ragdollDeathAnim", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "With Falling Bodies, play the original death animation and only move the body if it gets hit afterwards.", 0},
     {ST_TAB_GAME, "Spectator Count", "ch_drawspectators", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Show how many players are watching you, next to the FPS counter. The server has to send it.", 0},
     {ST_TAB_GAME, "Field of View", "cg_fov", ST_RANGE, 10.0f, 130.0f, 1.0f, NULL, 0, "Field of Vision, how wide of an area you can see.", 1},
     {ST_TAB_GAME, "Ultrawide View", "cg_fovaspect", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Expands the horizontal field of view on screens wider than 16:9 instead of stretching the image.", 1},

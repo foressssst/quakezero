@@ -1822,6 +1822,7 @@ extern vmCvar_t cg_weaponPrimaryQueued;
 extern vmCvar_t cg_preferredStartingWeapons;
 extern vmCvar_t cg_scalePlayerModelsToBB;
 extern vmCvar_t cg_ragdoll;
+extern vmCvar_t cg_ragdollDeathAnim;
 extern vmCvar_t cg_ragdollMax;
 extern vmCvar_t cg_ragdollGibLifetime;
 extern vmCvar_t cg_screenDamageAlpha;

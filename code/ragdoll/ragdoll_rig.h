@@ -90,7 +90,7 @@ void RD_DefaultShape(const rd_rig_t* rig, rd_bone_shape_t shape[RD_NUM_BONES]);
 void* RD_BuildIQM(const char* modelName, const char* headModelName, int part, rd_read_file_fn readFile,
                   rd_free_file_fn freeFile, int* outSize);
 
-int RD_BuildDeathPose(const char* modelName, const char* headModelName, int deathAnim,
+int RD_BuildDeathPose(const char* modelName, const char* headModelName, int deathAnim, int lastFrame,
                       rd_read_file_fn readFile, rd_free_file_fn freeFile, rd_death_pose_t* out);
 
 #ifdef __cplusplus

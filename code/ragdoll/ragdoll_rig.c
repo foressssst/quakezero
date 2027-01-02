@@ -244,6 +244,7 @@ typedef struct rd_cfg_frames_s {
     int torsoStand;
     int legsIdle;
     int deathFirst[3];
+    int deathLast[3];
 } rd_cfg_frames_t;
 
 static qboolean RD_CommentIs(const char* cmt, const char* name) {
@@ -260,11 +261,12 @@ static qboolean RD_CommentIs(const char* cmt, const char* name) {
 }
 
 static qboolean RD_ParseAnimationCfg(const char* text, int len, int md3LowerFrames, int md3UpperFrames,
-                                     int* lowerFrame, int* upperFrame, int deathFirst[3]) {
+                                     int* lowerFrame, int* upperFrame, int deathFirst[3], int deathLast[3]) {
     rd_cfg_frames_t frames;
     int pos = 0;
     memset(&frames, 0, sizeof(frames));
     frames.deathFirst[0] = frames.deathFirst[1] = frames.deathFirst[2] = -1;
+    frames.deathLast[0] = frames.deathLast[1] = frames.deathLast[2] = -1;
     while (pos < len) {
         char line[256];
         int n = 0;
@@ -286,10 +288,13 @@ static qboolean RD_ParseAnimationCfg(const char* text, int len, int md3LowerFram
         }
         if (RD_CommentIs(cmt + 2, "BOTH_DEATH1")) {
             frames.deathFirst[0] = a;
+            frames.deathLast[0] = a + MAX(b, 1) - 1;
         } else if (RD_CommentIs(cmt + 2, "BOTH_DEATH2")) {
             frames.deathFirst[1] = a;
+            frames.deathLast[1] = a + MAX(b, 1) - 1;
         } else if (RD_CommentIs(cmt + 2, "BOTH_DEATH3")) {
             frames.deathFirst[2] = a;
+            frames.deathLast[2] = a + MAX(b, 1) - 1;
         } else if (RD_CommentIs(cmt + 2, "LEGS_WALKCR")) {
             frames.legsWalkCr = a;
         } else if (RD_CommentIs(cmt + 2, "TORSO_GESTURE")) {
@@ -300,11 +305,8 @@ static qboolean RD_ParseAnimationCfg(const char* text, int len, int md3LowerFram
             frames.legsIdle = a;
         }
     }
-    if (deathFirst) {
-        deathFirst[0] = frames.deathFirst[0];
-        deathFirst[1] = frames.deathFirst[1];
-        deathFirst[2] = frames.deathFirst[2];
-    }
+    memcpy(deathFirst, frames.deathFirst, sizeof(frames.deathFirst));
+    memcpy(deathLast, frames.deathLast, sizeof(frames.deathLast));
     if (!frames.torsoStand || !frames.legsIdle) {
         return qfalse;
     }
@@ -1415,6 +1417,7 @@ typedef struct rd_model_s {
     int lowerFrame;
     int upperFrame;
     int deathFirst[3];
+    int deathLast[3];
     rd_xform_t torso;
     rd_xform_t head;
     rd_marks_t marks;
@@ -1496,10 +1499,11 @@ static qboolean RD_ReadModel(const char* modelName, const char* headModelName, r
     raw = NULL;
     len = readFile(path, &raw);
     m->deathFirst[0] = m->deathFirst[1] = m->deathFirst[2] = -1;
+    m->deathLast[0] = m->deathLast[1] = m->deathLast[2] = -1;
     if (raw) {
         if (len > 0) {
             RD_ParseAnimationCfg((const char*)raw, len, m->md3[RD_PART_LOWER].numFrames, m->md3[RD_PART_UPPER].numFrames,
-                                 &m->lowerFrame, &m->upperFrame, m->deathFirst);
+                                 &m->lowerFrame, &m->upperFrame, m->deathFirst, m->deathLast);
         }
         freeFile(raw);
     }
@@ -2517,9 +2521,10 @@ void RD_DefaultShape(const rd_rig_t* rig, rd_bone_shape_t shape[RD_NUM_BONES]) {
     }
 }
 
-int RD_BuildDeathPose(const char* modelName, const char* headModelName, int deathAnim,
+int RD_BuildDeathPose(const char* modelName, const char* headModelName, int deathAnim, int lastFrame,
                       rd_read_file_fn readFile, rd_free_file_fn freeFile, rd_death_pose_t* out) {
     static const int defaultDeathFirst[3] = {0, 30, 60};
+    static const int defaultDeathLast[3] = {29, 59, 89};
     const rd_rig_t* rig = RD_GetRig(modelName);
     rd_model_t model;
     rd_xform_t id, torso, head, deathXforms[2];
@@ -2539,7 +2544,10 @@ int RD_BuildDeathPose(const char* modelName, const char* headModelName, int deat
     }
     RD_DefaultShape(rig, out->shape);
     RD_Identity(&id);
-    death = model.deathFirst[deathAnim] >= 0 ? model.deathFirst[deathAnim] : defaultDeathFirst[deathAnim];
+    death = lastFrame ? model.deathLast[deathAnim] : model.deathFirst[deathAnim];
+    if (death < 0) {
+        death = lastFrame ? defaultDeathLast[deathAnim] : defaultDeathFirst[deathAnim];
+    }
     {
         const int lower = death < model.md3[RD_PART_LOWER].numFrames ? death : model.md3[RD_PART_LOWER].numFrames - 1;
         const int upper = death < model.md3[RD_PART_UPPER].numFrames ? death : model.md3[RD_PART_UPPER].numFrames - 1;

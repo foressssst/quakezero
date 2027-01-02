@@ -607,6 +607,7 @@ vmCvar_t cg_screenDamageAlpha;
 vmCvar_t cg_screenDamageAlpha_Team;
 vmCvar_t cg_scalePlayerModelsToBB;
 vmCvar_t cg_ragdoll;
+vmCvar_t cg_ragdollDeathAnim;
 vmCvar_t cg_ragdollMax;
 vmCvar_t cg_ragdollGibLifetime;
 
@@ -1120,6 +1121,7 @@ static cvarTable_t cvarTable[] = {
     {&cg_screenDamageAlpha_Team, "cg_screenDamageAlpha_Team", "200", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE},
     {&cg_scalePlayerModelsToBB, "cg_scalePlayerModelsToBB", "1", CVAR_CHEAT},
     {&cg_ragdoll, "cg_ragdoll", "0", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE | CVAR_CG_RANGE, "0", "3"},
+    {&cg_ragdollDeathAnim, "cg_ragdollDeathAnim", "0", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE | CVAR_CG_RANGE, "0", "1"},
     {&cg_ragdollMax, "cg_ragdollMax", "16", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE | CVAR_CG_RANGE, "1", "64"},
     {&cg_ragdollGibLifetime, "cg_ragdollGibLifetime", "5000", CVAR_USERSAVE | CVAR_REPLICATE | CVAR_ARCHIVE | CVAR_CG_RANGE, "1000", "30000"},
 

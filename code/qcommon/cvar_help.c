@@ -510,6 +510,8 @@ static const cvarHelp_t cvarHelp[] = {
                    "1 = they come apart, with blood\n"
                    "2 = they come apart, no blood\n"
                    "3 = they stay whole, no blood"},
+    {"cg_ragdollDeathAnim", "keep the original death animation and final pose, with " HC("cg_ragdoll") "\n"
+                            "the body only falls with physics if it gets hit afterwards"},
     {"cg_ragdollGibLifetime", "milliseconds the pieces of a body stay, with " HC("cg_ragdoll")},
     {"cg_ragdollMax", "bodies with physics at once; past this the oldest goes back to the original body, with " HC("cg_ragdoll")},
     {"cg_railStyle", "rail trail\n"
