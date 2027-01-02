@@ -1303,7 +1303,7 @@ static qboolean RawImage_ScaleToPower2(byte** data, int* inout_width, int* inout
             finalheight >>= 1;
         }
 
-        *resampledBuffer = ri.Hunk_AllocateTempMemory(finalwidth * finalheight * 4);
+        *resampledBuffer = ri.Malloc(finalwidth * finalheight * 4);
 
         if (scaled_width != width || scaled_height != height)
             ResampleTexture(*data, width, height, *resampledBuffer, scaled_width, scaled_height);
@@ -1328,7 +1328,7 @@ static qboolean RawImage_ScaleToPower2(byte** data, int* inout_width, int* inout
         *data = *resampledBuffer;
     } else if (scaled_width != width || scaled_height != height) {
         if (data && resampledBuffer) {
-            *resampledBuffer = ri.Hunk_AllocateTempMemory(scaled_width * scaled_height * 4);
+            *resampledBuffer = ri.Malloc(scaled_width * scaled_height * 4);
             ResampleTexture(*data, width, height, *resampledBuffer, scaled_width, scaled_height);
             *data = *resampledBuffer;
         }
@@ -1875,7 +1875,7 @@ image_t* R_CreateImage2(const char* name, byte* pic, int width, int height, GLen
         Upload32(pic, 0, 0, width, height, picFormat, dataFormat, dataType, numMips, image, scaled);
 
     if (resampledBuffer != NULL)
-        ri.Hunk_FreeTempMemory(resampledBuffer);
+        ri.Free(resampledBuffer);
 
     qglTextureParameterfEXT(image->texnum, textureTarget, GL_TEXTURE_WRAP_S, glWrapClampMode);
     qglTextureParameterfEXT(image->texnum, textureTarget, GL_TEXTURE_WRAP_T, glWrapClampMode);

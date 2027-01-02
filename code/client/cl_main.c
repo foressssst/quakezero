@@ -3837,7 +3837,12 @@ static void CL_RefJobsSubmit(void (*function)(void*), void* data) {
     Com_JobsSubmitCounted(function, data, &cl_refJobs);
 }
 
+#define REF_LARGE_BYTES (4 << 20)
+static void* refLarge[16];
+
 void CL_ShutdownRef(void) {
+    int i;
+
     CL_IntroShutdown();
 
     if (re.Shutdown) {
@@ -3855,6 +3860,11 @@ void CL_ShutdownRef(void) {
         rendererLib = NULL;
     }
 #endif
+
+    for (i = 0; i < ARRAY_LEN(refLarge); i++) {
+        free(refLarge[i]);
+        refLarge[i] = NULL;
+    }
 }
 
 void CL_InitRenderer(void) {
@@ -3909,7 +3919,34 @@ void CL_StartHunkUsers(qboolean rendererOnly) {
 }
 
 void* CL_RefMalloc(int size) {
+    int i;
+
+    if (size > REF_LARGE_BYTES) {
+        for (i = 0; i < ARRAY_LEN(refLarge); i++) {
+            if (refLarge[i]) {
+                continue;
+            }
+            refLarge[i] = malloc(size);
+            if (!refLarge[i]) {
+                Com_Error(ERR_DROP, "Out of memory loading an image (%i MB)", size >> 20);
+            }
+            return refLarge[i];
+        }
+    }
     return Z_TagMalloc(size, TAG_RENDERER);
+}
+
+static void CL_RefFree(void* ptr) {
+    int i;
+
+    for (i = 0; ptr && i < ARRAY_LEN(refLarge); i++) {
+        if (refLarge[i] == ptr) {
+            free(ptr);
+            refLarge[i] = NULL;
+            return;
+        }
+    }
+    Z_Free(ptr);
 }
 
 int CL_ScaledMilliseconds(void) {
@@ -4026,7 +4063,7 @@ void CL_InitRef(void) {
     ri.Sleep = Sys_Sleep;
     ri.ThreadYield = Sys_ThreadYield;
     ri.Malloc = CL_RefMalloc;
-    ri.Free = Z_Free;
+    ri.Free = CL_RefFree;
 #ifdef HUNK_DEBUG
     ri.Hunk_AllocDebug = Hunk_AllocDebug;
 #else

@@ -593,7 +593,7 @@ static void Upload32( byte *data, int x, int y, int width, int height, image_t *
 
 	if ( scaled_width != width || scaled_height != height ) {
 		if ( data ) {
-			resampledBuffer = ri.Hunk_AllocateTempMemory( scaled_width * scaled_height * 4 );
+			resampledBuffer = ri.Malloc( scaled_width * scaled_height * 4 );
 			ResampleTexture( (unsigned*)data, width, height, (unsigned*)resampledBuffer, scaled_width, scaled_height );
 			data = resampledBuffer;
 		}
@@ -677,7 +677,7 @@ static void Upload32( byte *data, int x, int y, int width, int height, image_t *
 	}
 done:
 	if ( resampledBuffer != NULL )
-		ri.Hunk_FreeTempMemory( resampledBuffer );
+		ri.Free( resampledBuffer );
 
 	GL_CheckErrors();
 }
