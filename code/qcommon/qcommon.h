@@ -816,6 +816,8 @@ qboolean UI_GameCommand(void);
 void IN_Init(void* windowData);
 void IN_Frame(void);
 uint64_t IN_MotionUsed(void);
+qboolean IN_MotionRecent(void);
+qboolean IN_MotionRate(float* x, float* y);
 void IN_MotionSince(uint64_t since, float* x, float* y);
 void IN_Shutdown(void);
 void IN_Restart(void);

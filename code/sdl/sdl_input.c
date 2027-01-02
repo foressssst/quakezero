@@ -358,6 +358,8 @@ static keyNum_t IN_TranslateSDLToQ3Key(const SDL_KeyboardEvent* keysym, qboolean
 
 #define MOTION_KEPT 1024
 #define MOTION_OLD_NS SDL_MS_TO_NS(100)
+#define MOTION_RATE_NS SDL_MS_TO_NS(4)
+#define MOTION_RATE_LONGEST_NS SDL_US_TO_NS(5500)
 
 typedef struct {
     Uint64 time;
@@ -381,6 +383,39 @@ static void IN_RecordMotion(const SDL_MouseMotionEvent* e) {
 
 uint64_t IN_MotionUsed(void) {
     return in_motionUsed;
+}
+
+qboolean IN_MotionRecent(void) {
+    return (qboolean)(SDL_GetTicksNS() < in_motionUsed + MOTION_RATE_NS);
+}
+
+qboolean IN_MotionRate(float* x, float* y) {
+    const Uint32 count = SDL_GetAtomicU32(&in_motionCount);
+    Uint64 span = MOTION_RATE_NS;
+    int used = 0;
+    Uint32 i;
+
+    *x = 0.0f;
+    *y = 0.0f;
+    for (i = 1; i < MOTION_KEPT / 2 && i <= count; i++) {
+        const motion_t* m = &in_motion[(count - i) % MOTION_KEPT];
+
+        if (m->time > in_motionUsed) {
+            continue;
+        }
+        if (in_motionUsed - m->time >= MOTION_RATE_NS) {
+            if (in_motionUsed - m->time < MOTION_RATE_LONGEST_NS) {
+                span = in_motionUsed - m->time;
+            }
+            break;
+        }
+        *x += m->x;
+        *y += m->y;
+        used++;
+    }
+    *x *= (float)SDL_NS_PER_MS / (float)span;
+    *y *= (float)SDL_NS_PER_MS / (float)span;
+    return (qboolean)(used > 0);
 }
 
 void IN_MotionSince(uint64_t since, float* x, float* y) {

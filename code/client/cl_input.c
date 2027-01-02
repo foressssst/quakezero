@@ -577,7 +577,7 @@ static void CL_MouseFilterEnd(void) {
 }
 
 static FILE* mouseAccelLog;
-static qboolean cl_stillFrame;
+static float cl_lastSensitivity;
 static lateTurn_t cl_lateTurn;
 
 #define LATE_TURN_GUARD 0.25f
@@ -609,6 +609,19 @@ static void CL_LateTurnUpdate(float sensitivity, float moved) {
     cl_lateTurn.guard = MIN(MAX(LATE_TURN_GUARD + 2.0f * moved, 0.8f * cl_lateTurn.guard), LATE_TURN_GUARD_MAX);
 }
 
+#define MOUSE_RATE_MSEC 4
+
+static float CL_MouseRate(float mx, float my) {
+    float x, y;
+
+    if (frame_msec < MOUSE_RATE_MSEC && IN_MotionRate(&x, &y)) {
+        const float perCm = m_cpi->value != 0.0f ? 2540.0f / m_cpi->value : 1.0f;
+
+        return sqrt(x * x + y * y) * perCm;
+    }
+    return sqrt(mx * mx + my * my) / (float)frame_msec * (m_cpi->value != 0.0f ? 1000.0f : 1.0f);
+}
+
 void CL_MouseMove(usercmd_t* cmd) {
     qboolean debug = cl_mouseAccelDebug->integer != 0;
     float before[2] = {cl.viewangles[PITCH], cl.viewangles[YAW]};
@@ -632,10 +645,6 @@ void CL_MouseMove(usercmd_t* cmd) {
         debug = qfalse;
     }
 
-    if (cl_stillFrame && cl_mouseAccel->value != 0.0f) {
-        return;
-    }
-
     mx = cl.mouseDx[0];
     my = cl.mouseDy[0];
     cl.mouseDx[0] = 0;
@@ -655,10 +664,7 @@ void CL_MouseMove(usercmd_t* cmd) {
     }
 
     if (cl_mouseAccel->value != 0.0f) {
-        rate = sqrt(mx * mx + my * my) / (float)frame_msec;
-        if (m_cpi->value != 0.0f) {
-            rate *= 1000.0f;
-        }
+        rate = CL_MouseRate(mx, my);
         rate -= cl_mouseAccelOffset->value;
 
         power = 0.0f;
@@ -679,6 +685,12 @@ void CL_MouseMove(usercmd_t* cmd) {
 
         if (cl_mouseSensCap->value > 0.0f && sensitivity > cl_mouseSensCap->value) {
             sensitivity = cl_mouseSensCap->value;
+        }
+
+        if (mx != 0.0f || my != 0.0f) {
+            cl_lastSensitivity = sensitivity;
+        } else if (frame_msec < MOUSE_RATE_MSEC && IN_MotionRecent()) {
+            sensitivity = cl_lastSensitivity;
         }
 
         if (debug) {
@@ -849,7 +861,6 @@ void CL_CreateNewCommands(void) {
     }
 
     frame_msec = com_frameTime - old_com_frameTime;
-    cl_stillFrame = (qboolean)(frame_msec == 0);
 
     if (frame_msec < 1) {
         frame_msec = 1;
