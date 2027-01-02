@@ -303,6 +303,7 @@ static void ProjectDlightTexture( void ) {
 
 	for ( l = 0 ; l < backEnd.refdef.num_dlights ; l++ ) {
 		const dlight_t *dl = &backEnd.refdef.dlights[l];
+		vec3_t color;
 
 		if ( !( tess.dlightBits & ( 1 << l ) ) ) {
 			continue;
@@ -323,7 +324,8 @@ static void ProjectDlightTexture( void ) {
 		}
 
 		vk_bind_pipeline( vk.dlight_pipelines[backs][dl->additive > 0 ? 1 : 0][cull][tess.shader->polygonOffset] );
-		vk_push_light( dl->transformed, dl->radius, dl->color );
+		VectorScale( dl->color, dl->additive ? 1.0f : tr.dlightScale, color );
+		vk_push_light( dl->transformed, dl->radius, color );
 		vk_draw_geometry( tess.depthRange, qtrue );
 
 		backEnd.pc.c_totalIndexes += tess.numIndexes;

@@ -1108,6 +1108,7 @@ typedef struct {
 	int						identityLightByte;
 	qboolean				frameHasWorld;
 	int						overbrightBits;
+	float					dlightScale;
 
 	orientationr_t			or;
 

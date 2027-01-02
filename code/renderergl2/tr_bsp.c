@@ -100,6 +100,12 @@ static float R_MapLightScale(void) {
     return lastScale;
 }
 
+static float R_DlightScale(void) {
+    const float bits = r_mapOverBrightBits->value - tr.overbrightBits;
+
+    return bits > 0.0f && bits < 15.0f ? powf(2.0f, floorf(bits) - bits) : 1.0f;
+}
+
 static void R_ColorShiftLightingBytes(byte in[4], byte out[4]) {
     const float scale = R_MapLightScale();
     int r, g, b;
@@ -2516,6 +2522,7 @@ void RE_LoadWorldMap(const char* name) {
     VectorClear(tr.lastCascadeSunDirection);
 
     tr.worldMapLoaded = qtrue;
+    tr.dlightScale = R_DlightScale();
 
     size = ri.FS_ReadFile(name, &buffer.v);
     if (!buffer.b) {

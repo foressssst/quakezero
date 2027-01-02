@@ -259,6 +259,7 @@ static void ProjectDlightTexture( void ) {
 	float	scale;
 	float	radius;
 	float	modulate = 0.0f;
+	vec3_t	color;
 	const dlight_t *dl;
 
 	if ( !backEnd.refdef.num_dlights ) {
@@ -277,6 +278,7 @@ static void ProjectDlightTexture( void ) {
 		VectorCopy( dl->transformed, origin );
 		radius = dl->radius;
 		scale = 1.0f / radius;
+		VectorScale( dl->color, dl->additive ? 1.0f : tr.dlightScale, color );
 
 		for ( i = 0 ; i < tess.numVertexes ; i++, texCoords += 2, colors += 4 ) {
 			int		clip = 0;
@@ -322,9 +324,9 @@ static void ProjectDlightTexture( void ) {
 				}
 			}
 			clipBits[i] = clip;
-			colors[0] = dl->color[0] * modulate;
-			colors[1] = dl->color[1] * modulate;
-			colors[2] = dl->color[2] * modulate;
+			colors[0] = color[0] * modulate;
+			colors[1] = color[1] * modulate;
+			colors[2] = color[2] * modulate;
 			colors[3] = 1.0f;
 		}
 

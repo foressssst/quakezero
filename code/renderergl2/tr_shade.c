@@ -339,9 +339,7 @@ static void ProjectDlightTexture(void) {
             GLSL_SetUniformFloat(sp, UNIFORM_TIME, tess.shaderTime);
         }
 
-        vector[0] = dl->color[0];
-        vector[1] = dl->color[1];
-        vector[2] = dl->color[2];
+        VectorScale(dl->color, dl->additive ? 1.0f : tr.dlightScale, vector);
         vector[3] = 1.0f;
         GLSL_SetUniformVec4(sp, UNIFORM_COLOR, vector);
 
