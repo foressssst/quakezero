@@ -23,6 +23,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 static char* s_shaderText;
 static char* s_extensionOffset;
+static qboolean s_extendedShader;
 
 static shaderStage_t stages[MAX_SHADER_STAGES];
 static shader_t shader;
@@ -567,7 +568,7 @@ static qboolean ParseStage(shaderStage_t* stage, char** text) {
                     break;
                 }
                 num = stage->bundle[0].numImageAnimations;
-                if (num < MAX_IMAGE_ANIMATIONS) {
+                if (num < (s_extendedShader ? MAX_IMAGE_ANIMATIONS : MAX_IMAGE_ANIMATIONS_QL)) {
                     imgFlags_t flags = IMGFLAG_NONE;
 
                     if (!shader.noMipMaps)
@@ -1296,6 +1297,7 @@ static qboolean ParseShader(char** text) {
     int s;
 
     s = 0;
+    s_extendedShader = (qboolean)(*text >= s_extensionOffset);
 
     token = COM_ParseExt(text, qtrue);
     if (token[0] != '{') {
