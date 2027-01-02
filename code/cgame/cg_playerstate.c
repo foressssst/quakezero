@@ -249,23 +249,32 @@ static qboolean CG_ItemTaken(const snapshot_t* next, int number) {
     return qtrue;
 }
 
-static int CG_LostPickup(const playerState_t* server) {
+static qboolean CG_LostExternalEvent(const playerState_t* server) {
+    const int skipped = ((server->externalEvent & EV_EVENT_BITS) - (cg.serverExternal & EV_EVENT_BITS)) & EV_EVENT_BITS;
+
+    return (qboolean)(server->externalEvent && skipped > EV_EVENT_BIT1);
+}
+
+static int CG_LostPickup(const playerState_t* server, qboolean fromQueue) {
+    const qboolean fromExternal = CG_LostExternalEvent(server);
     int i;
 
-    if (!cg.nextSnap || !cg_predictItems.integer || server->eventSequence != cg.nextSnap->ps.eventSequence ||
-        server->eventSequence - cg.serverEvents <= MAX_PS_EVENTS) {
+    if (!cg.nextSnap || server->eventSequence != cg.nextSnap->ps.eventSequence || (!fromQueue && !fromExternal)) {
         return 0;
     }
     for (i = 0; i < cg.snap->numEntities; i++) {
         entityState_t* es = &cg.snap->entities[i];
         const gitem_t* item;
+        qboolean timed;
 
         if (es->eType != ET_ITEM || es->modelindex <= 0 || es->modelindex >= bg_numItems) {
             continue;
         }
         item = &bg_itemlist[es->modelindex];
-        if ((es->eFlags & EF_NODRAW) || !item->itemTimer ||
-            (item->giType != IT_ARMOR && item->giType != IT_HEALTH && item->giType != IT_HOLDABLE)) {
+        timed = (qboolean)(item->itemTimer &&
+                           (item->giType == IT_ARMOR || item->giType == IT_HEALTH || item->giType == IT_HOLDABLE));
+        if ((es->eFlags & EF_NODRAW) ||
+            (!timed && (!fromExternal || (cg_predictItems.integer && item->giType != IT_POWERUP)))) {
             continue;
         }
         if ((BG_PlayerTouchesItem(&cg.nextSnap->ps, es, cg.nextSnap->serverTime, cgs.itemHeight) ||
@@ -278,20 +287,25 @@ static int CG_LostPickup(const playerState_t* server) {
 }
 
 void CG_ServerPickups(const playerState_t* server, playerState_t* ops) {
+    qboolean fromQueue;
     int lost;
     int i;
 
     if (!cg.serverEventsValid || server->clientNum != ops->clientNum || server->eventSequence < cg.serverEvents) {
         cg.serverEventsValid = qtrue;
         cg.serverEvents = server->eventSequence;
+        cg.serverExternal = server->externalEvent;
         return;
     }
 
-    lost = CG_LostPickup(server);
+    fromQueue = (qboolean)(cg_predictItems.integer && server->eventSequence - cg.serverEvents > MAX_PS_EVENTS);
+    lost = CG_LostPickup(server, fromQueue);
     if (lost && !CG_ConfirmPickup(lost)) {
         CG_PlayPickup(lost);
         CG_NotePickup(lost);
-        CG_InsertEvent(ops, cg.serverEvents, EV_ITEM_PICKUP, lost);
+        if (fromQueue) {
+            CG_InsertEvent(ops, cg.serverEvents, EV_ITEM_PICKUP, lost);
+        }
     }
 
     for (i = MAX(cg.serverEvents, server->eventSequence - MAX_PS_EVENTS); i < server->eventSequence; i++) {
@@ -304,6 +318,7 @@ void CG_ServerPickups(const playerState_t* server, playerState_t* ops) {
         CG_InsertEvent(ops, i, EV_ITEM_PICKUP, item);
     }
     cg.serverEvents = server->eventSequence;
+    cg.serverExternal = server->externalEvent;
 }
 
 void CG_CheckPlayerstateEvents(playerState_t* ps, playerState_t* ops) {

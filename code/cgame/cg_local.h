@@ -765,6 +765,7 @@ typedef struct {
 
     qboolean serverEventsValid;
     int serverEvents;
+    int serverExternal;
     int pickupNext;
     int pickupItems[MAX_PREDICTED_PICKUPS];
     int pickupTimes[MAX_PREDICTED_PICKUPS];
