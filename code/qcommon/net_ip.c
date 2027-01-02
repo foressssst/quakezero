@@ -1534,5 +1534,6 @@ void NET_Sleep(int msec) {
 }
 
 void NET_Restart_f(void) {
+    NET_Config(qfalse);
     NET_Config(qtrue);
 }
