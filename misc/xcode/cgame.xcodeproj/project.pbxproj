@@ -10,6 +10,7 @@
 		2711BD0014D12E99005EB142 = {isa = PBXBuildFile; fileRef = 2711BCE814D12E99005EB142; };
 		2711BD0114D12E99005EB142 = {isa = PBXBuildFile; fileRef = 2711BCE914D12E99005EB142; };
 		2711BD0214D12E99005EB142 = {isa = PBXBuildFile; fileRef = 2711BCEA14D12E99005EB142; };
+		B817000314D12E99005EB142 = {isa = PBXBuildFile; fileRef = B817002B14D12E99005EB142; };
 		2711BD0314D12E99005EB142 = {isa = PBXBuildFile; fileRef = 2711BCEB14D12E99005EB142; };
 		2711BD0414D12E99005EB142 = {isa = PBXBuildFile; fileRef = 2711BCEC14D12E99005EB142; };
 		2711BD0514D12E99005EB142 = {isa = PBXBuildFile; fileRef = 2711BCED14D12E99005EB142; };
@@ -37,6 +38,7 @@
 		A137C9C9258DCEE8009AC639 = {isa = PBXBuildFile; fileRef = 2711BCE814D12E99005EB142; };
 		A137C9CA258DCEE8009AC639 = {isa = PBXBuildFile; fileRef = 2711BCE914D12E99005EB142; };
 		A137C9CB258DCEE8009AC639 = {isa = PBXBuildFile; fileRef = 2711BCEA14D12E99005EB142; };
+		B817001C258DCEE8009AC639 = {isa = PBXBuildFile; fileRef = B817002B14D12E99005EB142; };
 		A137C9CC258DCEE8009AC639 = {isa = PBXBuildFile; fileRef = 2711BCEB14D12E99005EB142; };
 		A137C9CD258DCEE8009AC639 = {isa = PBXBuildFile; fileRef = 2711BCEC14D12E99005EB142; };
 		A137C9CE258DCEE8009AC639 = {isa = PBXBuildFile; fileRef = 2711BCED14D12E99005EB142; };
@@ -66,6 +68,7 @@
 		2711BCE814D12E99005EB142 = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = cg_draw.c; sourceTree = "<group>"; };
 		2711BCE914D12E99005EB142 = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = cg_drawtools.c; sourceTree = "<group>"; };
 		2711BCEA14D12E99005EB142 = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = cg_effects.c; sourceTree = "<group>"; };
+		B817002B14D12E99005EB142 = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = cg_brightitems.c; sourceTree = "<group>"; };
 		2711BCEB14D12E99005EB142 = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = cg_ents.c; sourceTree = "<group>"; };
 		2711BCEC14D12E99005EB142 = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = cg_event.c; sourceTree = "<group>"; };
 		2711BCED14D12E99005EB142 = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = cg_info.c; sourceTree = "<group>"; };
@@ -175,6 +178,7 @@
 				2711BCE814D12E99005EB142,
 				2711BCE914D12E99005EB142,
 				2711BCEA14D12E99005EB142,
+				B817002B14D12E99005EB142,
 				2711BCEB14D12E99005EB142,
 				2711BCEC14D12E99005EB142,
 				2711BCED14D12E99005EB142,
@@ -276,6 +280,7 @@
 				2711BD0014D12E99005EB142,
 				2711BD0114D12E99005EB142,
 				2711BD0214D12E99005EB142,
+				B817000314D12E99005EB142,
 				2711BD0314D12E99005EB142,
 				2711BD0414D12E99005EB142,
 				2711BD0514D12E99005EB142,
@@ -311,6 +316,7 @@
 				A137C9EE258DCFED009AC639,
 				A137C9CA258DCEE8009AC639,
 				A137C9CB258DCEE8009AC639,
+				B817001C258DCEE8009AC639,
 				A137C9CC258DCEE8009AC639,
 				A137C9CD258DCEE8009AC639,
 				A137C9CE258DCEE8009AC639,

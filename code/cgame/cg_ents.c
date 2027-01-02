@@ -660,7 +660,7 @@ static void CG_Item(centity_t* cent) {
     int msec;
     float frac;
     weaponInfo_t* wi;
-    qboolean brightOnMap;
+    qboolean brightOnMap = qfalse;
 
     es = &cent->currentState;
     if (es->modelindex >= bg_numItems) {
@@ -808,11 +808,14 @@ static void CG_Item(centity_t* cent) {
         ent.nonNormalizedAxes = qtrue;
     }
 
-    brightOnMap = item->giType == IT_WEAPON && CG_BrightWeapon(&ent, item->giTag, -1, BRIGHTWEAPON_ON_MAP);
-
-    trap_R_AddRefEntityToScene(&ent);
-    if (brightOnMap) {
-        CG_BrightWeaponOutline(&ent);
+    if (item->giType == IT_WEAPON) {
+        brightOnMap = CG_BrightWeapon(&ent, item->giTag, -1, BRIGHTWEAPON_ON_MAP);
+        trap_R_AddRefEntityToScene(&ent);
+        if (brightOnMap) {
+            CG_BrightOutline(&ent, qtrue);
+        }
+    } else {
+        CG_AddBrightItem(&ent, es->modelindex);
     }
 
     if (item->giType == IT_WEAPON && wi && wi->barrelModel) {
@@ -839,7 +842,7 @@ static void CG_Item(centity_t* cent) {
         CG_BrightWeapon(&barrel, item->giTag, -1, BRIGHTWEAPON_ON_MAP);
         trap_R_AddRefEntityToScene(&barrel);
         if (brightOnMap) {
-            CG_BrightWeaponOutline(&barrel);
+            CG_BrightOutline(&barrel, qtrue);
         }
     }
 
@@ -866,7 +869,7 @@ static void CG_Item(centity_t* cent) {
                     VectorScale(ent.axis[2], frac, ent.axis[2]);
                     ent.nonNormalizedAxes = qtrue;
                 }
-                trap_R_AddRefEntityToScene(&ent);
+                CG_AddBrightItem(&ent, es->modelindex);
             }
         }
     }

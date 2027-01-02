@@ -71,6 +71,7 @@ static const stOption_t stOpts_cg_specfov[] = {{"Off", "0"}, {"On", "1"}, {"Zoom
 static const stOption_t stOpts_r_lowlatency[] = {{"Off", "0"}, {"On", "1"}, {"On + Boost", "2"}};
 static const stOption_t stOpts_r_ext_multisample[] = {{"Off", "0"}, {"2x", "2"}, {"4x", "4"}, {"8x", "8"}};
 static const stOption_t stOpts_r_ext_max_anisotropy[] = {{"2x", "2"}, {"4x", "4"}, {"8x", "8"}, {"16x", "16"}};
+static const stOption_t stOpts_brightShader[] = {{"Off", "0"}, {"Solid", "1"}, {"Animated", "2"}};
 static const stOption_t stOpts_cg_drawbrightweapons[] = {{"Off", "0"}, {"Yours", "1"}, {"Enemies", "4"}, {"Yours and Enemies", "5"}, {"Everyone", "7"},
                                                            {"On the Map", "8"}, {"Enemies and Map", "12"}, {"Yours, Enemies and Map", "13"}, {"Everyone and Map", "15"}};
 static const stOption_t stOpts_cg_brightweaponsoutline[] = {{"Off", "0"}, {"Thin", "1"}, {"Medium", "2"}, {"Thick", "3"}};
@@ -465,7 +466,13 @@ static const stCvar_t stCvars[] = {
     {ST_TAB_VIDEO, "HD Icons", "r_hdicons", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Generate higher-resolution weapon, item, and medal icons from your Quake Live files to keep them sharp at larger sizes.", 1},
     {ST_TAB_VIDEO, "Background FPS", "com_maxfpsunfocused", ST_RANGE, 0.0f, 250.0f, 5.0f, NULL, 0, "FPS limit while the game window is in the background. 0 for no limit.", 1},
     {ST_TAB_VIDEO, "Minimized FPS", "com_maxfpsminimized", ST_RANGE, 0.0f, 60.0f, 5.0f, NULL, 0, "FPS limit while the game is minimized. 0 for no limit.", 1},
-    {ST_TAB_VIDEO, "Bright Weapons", "cg_drawbrightweapons", ST_SELECT, 0.0f, 31.0f, 0.0f, stOpts_cg_drawbrightweapons, 9, "Draw weapons as flat, bright shapes that are easy to spot. Choose whose weapons; \"Map\" means the ones lying on the map. The outline for them is on the Team tab.", 1},
+    {ST_TAB_VIDEO, "Bright Weapons", "cg_drawbrightweapons", ST_SELECT, 0.0f, 31.0f, 0.0f, stOpts_cg_drawbrightweapons, 9, "Draw weapons with the selected bright shader. Choose whose weapons; \"Map\" means the ones lying on the map. The outline for them is on the Team tab.", 1},
+    {ST_TAB_VIDEO, "Bright Weapon Shader", "cg_brightweaponsshader", ST_SELECT, 1.0f, 2.0f, 0.0f, stOpts_brightShader + 1, 2, "Choose the look of bright weapons.", 1},
+    {ST_TAB_VIDEO, "Bright Items", "cg_drawbrightitems", ST_SELECT, 0.0f, 2.0f, 0.0f, stOpts_brightShader, 3, "Color 3D pickups and flags. Simple item icons stay unchanged.", 1},
+    {ST_TAB_VIDEO, "Item and Weapon Palette", "cg_brightitemsconfig", ST_INPUT, 0.0f, 0.0f, 0.0f, NULL, 0, "Enter the file name in brightitems without .cfg. Apply video settings to reload.", 1},
+    {ST_TAB_VIDEO, "Bright Item Outline", "cg_brightitemsoutline", ST_SELECT, 0.0f, 3.0f, 0.0f, stOpts_cg_brightweaponsoutline, 4, "Outline bright pickups and flags.", 1},
+    {ST_TAB_VIDEO, "Bright Item Outline Color", "cg_brightitemsoutlinecolor", ST_RGB, 0.0f, 0.0f, 0.0f, NULL, 0, "Color of the item outline.", 1},
+    {ST_TAB_VIDEO, "Bright Item Outline Edge", "cg_brightitemsoutlineedge", ST_BOOL, 0.0f, 1.0f, 0.0f, NULL, 0, "Add a dark rim outside the item outline.", 1},
     {ST_TAB_SOUND, "Sound", NULL, ST_HEADING, 0.0f, 0.0f, 0.0f, NULL, 0, NULL, -1},
     {ST_TAB_SOUND, "Sound Device", "s_device", ST_AUDIODEVICE, 0.0f, 0.0f, 0.0f, NULL, 0, "Select the audio output device. Default uses the system's default device. Changes take effect immediately.", 0},
     {ST_TAB_SOUND, "Master Volume", "s_volume", ST_RANGE, 0.0f, 2.0f, 0.1f, NULL, 0, "Adjust the master game volume.", 0},

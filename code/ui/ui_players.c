@@ -20,6 +20,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "ui_local.h"
+#include "../game/bg_bright.h"
 
 #define UI_TIMER_GESTURE 2300
 #define UI_TIMER_JUMP 1000
@@ -587,7 +588,8 @@ static void UI_IntToColor(byte* out, int color, int multiplier) {
 static void UI_AddOutline(const refEntity_t* part, int level, unsigned int color, qboolean edge, float maxUnits,
                           const refdef_t* rd) {
     static const float pixels[] = {0.0f, 1.4f, 2.2f, 3.2f};
-    static qhandle_t shaders[32];
+    static qhandle_t modelShaders[32], weaponShaders[32];
+    qhandle_t* shaders = maxUnits > 0 ? weaponShaders : modelShaders;
     static qboolean registered;
     refEntity_t outline;
     float perUnit, unitsPerPixel, fit = 1.0f;
@@ -603,11 +605,12 @@ static void UI_AddOutline(const refEntity_t* part, int level, unsigned int color
         int i;
 
         registered = qtrue;
-        for (i = 0; i < (int)ARRAY_LEN(shaders); i++) {
-            shaders[i] = trap_R_RegisterShaderNoMip(va("qzOutlineS%i", i));
+        for (i = 0; i < (int)ARRAY_LEN(modelShaders); i++) {
+            modelShaders[i] = trap_R_RegisterShaderNoMip(va("qzOutlineS%i", i));
+            weaponShaders[i] = trap_R_RegisterShaderNoMip(va("qzBrightOutline%i", i));
         }
     }
-    if (!shaders[0]) {
+    if (!shaders[0] || (maxUnits > 0 && (!(color & 255) || !part->shaderRGBA[3]))) {
         return;
     }
 
@@ -626,7 +629,7 @@ static void UI_AddOutline(const refEntity_t* part, int level, unsigned int color
         float step = 0.25f;
         int i = 0;
 
-        while (i < (int)ARRAY_LEN(shaders) - 1 && want > step * (maxUnits > 0.0f ? 1.15f : 1.0724f)) {
+        while (i < (int)ARRAY_LEN(modelShaders) - 1 && want > step * (maxUnits > 0.0f ? 1.15f : 1.0724f)) {
             step *= 1.15f;
             i++;
         }
@@ -651,23 +654,20 @@ static void UI_AddPreviewOutline(const refEntity_t* part, const playerInfo_t* pi
 }
 
 static void UI_AddPreviewWeapon(refEntity_t* part, const playerInfo_t* pi, const refdef_t* rd) {
-    static qhandle_t brightShader;
-    int i;
+    static qhandle_t shaders[2];
+    static brightPalette_t palette;
+    static qboolean loaded;
 
     if (pi->weaponBright && part->hModel && pi->realWeapon > WP_NONE && pi->realWeapon < WP_NUM_WEAPONS) {
-        if (!brightShader) {
-            brightShader = trap_R_RegisterShaderNoMip("qzBrightWeapon");
+        if (!loaded) {
+            Bright_LoadPalette(&palette);
+            shaders[0] = trap_R_RegisterShaderNoMip("qzBrightWeapon");
+            shaders[1] = trap_R_RegisterShaderNoMip("qzBrightAlt");
+            loaded = qtrue;
         }
-        if (brightShader) {
-            float level = trap_Cvar_VariableValue("cg_brightWeaponsBrightness");
-
-            level = level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level);
-            part->customShader = brightShader;
-            for (i = 0; i < 3; i++) {
-                part->shaderRGBA[i] = (byte)(bg_brightWeaponColors[pi->realWeapon][i] * level + 0.5f);
-            }
-            part->shaderRGBA[3] = 255;
-        }
+        part->customShader = shaders[trap_Cvar_VariableValue("cg_brightWeaponsShader") == 2 && shaders[1]];
+        Bright_WeaponColor(part->shaderRGBA, palette.weapons[pi->realWeapon],
+                           trap_Cvar_VariableValue("cg_brightWeaponsBrightness"));
     }
     trap_R_AddRefEntityToScene(part);
     if (pi->weaponBright) {

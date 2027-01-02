@@ -1539,7 +1539,7 @@ static void CG_DustTrail(centity_t* cent) {
                  cgs.media.dustPuffShader);
 }
 
-static void CG_TrailItem(centity_t* cent, qhandle_t hModel) {
+static void CG_TrailItem(centity_t* cent, qhandle_t hModel, powerup_t pw) {
     refEntity_t ent;
     vec3_t angles;
     vec3_t axis[3];
@@ -1556,10 +1556,10 @@ static void CG_TrailItem(centity_t* cent, qhandle_t hModel) {
     AnglesToAxis(angles, ent.axis);
 
     ent.hModel = hModel;
-    trap_R_AddRefEntityToScene(&ent);
+    CG_AddBrightFlag(&ent, pw);
 }
 
-static void CG_PlayerFlag(centity_t* cent, qhandle_t hSkin, refEntity_t* torso) {
+static void CG_PlayerFlag(centity_t* cent, qhandle_t hSkin, refEntity_t* torso, powerup_t pw) {
     clientInfo_t* ci;
     refEntity_t pole;
     refEntity_t flag;
@@ -1636,7 +1636,7 @@ static void CG_PlayerFlag(centity_t* cent, qhandle_t hSkin, refEntity_t* torso) 
     AnglesToAxis(angles, flag.axis);
     CG_PositionRotatedEntityOnTag(&flag, &pole, pole.hModel, "tag_flag");
 
-    trap_R_AddRefEntityToScene(&flag);
+    CG_AddBrightFlag(&flag, pw);
 }
 
 static void CG_PlayerTokens(centity_t* cent, int renderfx) {
@@ -1728,33 +1728,33 @@ static void CG_PlayerPowerups(centity_t* cent, refEntity_t* torso) {
     ci = &cgs.clientinfo[cent->currentState.clientNum];
     if (powerups & (1 << PW_REDFLAG)) {
         if (cg_flagStyle.integer == 2) {
-            CG_TrailItem(cent, cgs.media.raceFlagR);
+            CG_TrailItem(cent, cgs.media.raceFlagR, PW_REDFLAG);
         } else if (ci->newAnims) {
-            CG_PlayerFlag(cent, cgs.media.redFlagFlapSkin, torso);
+            CG_PlayerFlag(cent, cgs.media.redFlagFlapSkin, torso, PW_REDFLAG);
         } else {
-            CG_TrailItem(cent, cgs.media.redFlagModel);
+            CG_TrailItem(cent, cgs.media.redFlagModel, PW_REDFLAG);
         }
         CG_CarrierLight(cent, 1.0, 0.2f, 0.2f);
     }
 
     if (powerups & (1 << PW_BLUEFLAG)) {
         if (cg_flagStyle.integer == 2) {
-            CG_TrailItem(cent, cgs.media.raceFlagB);
+            CG_TrailItem(cent, cgs.media.raceFlagB, PW_BLUEFLAG);
         } else if (ci->newAnims) {
-            CG_PlayerFlag(cent, cgs.media.blueFlagFlapSkin, torso);
+            CG_PlayerFlag(cent, cgs.media.blueFlagFlapSkin, torso, PW_BLUEFLAG);
         } else {
-            CG_TrailItem(cent, cgs.media.blueFlagModel);
+            CG_TrailItem(cent, cgs.media.blueFlagModel, PW_BLUEFLAG);
         }
         CG_CarrierLight(cent, 0.2f, 0.2f, 1.0);
     }
 
     if (powerups & (1 << PW_NEUTRALFLAG)) {
         if (cg_flagStyle.integer == 2) {
-            CG_TrailItem(cent, cgs.media.raceFlagN);
+            CG_TrailItem(cent, cgs.media.raceFlagN, PW_NEUTRALFLAG);
         } else if (ci->newAnims) {
-            CG_PlayerFlag(cent, cgs.media.neutralFlagFlapSkin, torso);
+            CG_PlayerFlag(cent, cgs.media.neutralFlagFlapSkin, torso, PW_NEUTRALFLAG);
         } else {
-            CG_TrailItem(cent, cgs.media.neutralFlagModel);
+            CG_TrailItem(cent, cgs.media.neutralFlagModel, PW_NEUTRALFLAG);
         }
         CG_CarrierLight(cent, 1.0, 1.0, 1.0);
     }

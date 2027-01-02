@@ -413,6 +413,12 @@ vmCvar_t cg_drawCgaz;
 vmCvar_t cg_cgazY;
 vmCvar_t cg_fovAspect;
 vmCvar_t cg_cgazHeight;
+vmCvar_t cg_drawBrightItems;
+vmCvar_t cg_brightItemsConfig;
+vmCvar_t cg_brightItemsOutline;
+vmCvar_t cg_brightItemsOutlineColor;
+vmCvar_t cg_brightItemsOutlineEdge;
+vmCvar_t cg_brightWeaponsShader;
 vmCvar_t cg_drawBrightWeapons;
 vmCvar_t cg_brightWeaponsBrightness;
 vmCvar_t cg_brightWeaponsOutline;
@@ -925,6 +931,12 @@ static cvarTable_t cvarTable[] = {
     {&cg_cgazY, "cg_cgazY", "250", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "480"},
     {&cg_fovAspect, "cg_fovAspect", "1", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
     {&cg_cgazHeight, "cg_cgazHeight", "8", CVAR_USERSAVE | CVAR_ARCHIVE, "1", "64"},
+    {&cg_drawBrightItems, "cg_drawBrightItems", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "2"},
+    {&cg_brightItemsConfig, "cg_brightItemsConfig", "default", CVAR_USERSAVE | CVAR_ARCHIVE},
+    {&cg_brightItemsOutline, "cg_brightItemsOutline", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "3"},
+    {&cg_brightItemsOutlineColor, "cg_brightItemsOutlineColor", "0xFFFFFFFF", CVAR_USERSAVE | CVAR_ARCHIVE},
+    {&cg_brightItemsOutlineEdge, "cg_brightItemsOutlineEdge", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "1"},
+    {&cg_brightWeaponsShader, "cg_brightWeaponsShader", "1", CVAR_USERSAVE | CVAR_ARCHIVE, "1", "2"},
     {&cg_drawBrightWeapons, "cg_drawBrightWeapons", "0", CVAR_USERSAVE | CVAR_ARCHIVE},
     {&cg_brightWeaponsBrightness, "cg_brightWeaponsBrightness", "1.0", CVAR_USERSAVE | CVAR_ARCHIVE, "0.0", "1.0"},
     {&cg_brightWeaponsOutline, "cg_brightWeaponsOutline", "0", CVAR_USERSAVE | CVAR_ARCHIVE, "0", "3"},
@@ -2148,7 +2160,7 @@ static void CG_RegisterGraphics(void) {
         }
     }
     cgs.media.quadWeaponShader = trap_R_RegisterShader("powerups/quadWeapon");
-    cgs.media.brightWeaponShader = trap_R_RegisterShader("qzBrightWeapon");
+    CG_InitBrightItems();
     cgs.media.battleSuitShader = trap_R_RegisterShader("powerups/battleSuit");
     cgs.media.battleWeaponShader = trap_R_RegisterShader("powerups/battleWeapon");
     cgs.media.invisShader = trap_R_RegisterShader("powerups/invisibility");

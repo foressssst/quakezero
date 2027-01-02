@@ -1677,6 +1677,12 @@ static const cvarHelp_t cvarHelp[] = {
                      HV("0") "original Quake Live behavior (stretched image)\n"
                      HV("1") "horizontal FOV based on the actual screen aspect ratio"},
     {"cg_cgazHeight", "height of the CGaz bar in virtual 480p coordinates"},
+    {"cg_drawBrightItems", "bright 3D pickups and flags: 0 off, 1 solid, 2 animated"},
+    {"cg_brightItemsConfig", "item and weapon palette in brightitems/<name>.cfg; use vid_restart to reload"},
+    {"cg_brightItemsOutline", "outline for bright items: 0 off, 1 thin, 2 medium, 3 thick"},
+    {"cg_brightItemsOutlineColor", "colour of " HC("cg_brightItemsOutline") ", as 0xRRGGBBAA"},
+    {"cg_brightItemsOutlineEdge", "1 adds a dark rim outside " HC("cg_brightItemsOutline")},
+    {"cg_brightWeaponsShader", "bright weapon shader: 1 solid, 2 animated"},
     {"cg_drawBrightWeapons", "draws weapons as flat, bright shapes; add the values\n"
                              HV("1") "Your own\n"
                              HV("2") "Teammates'\n"
